@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <circle cx="18" cy="23" r="8" fill="#EDF4F2"/>
+  <path d="M19 38 27 47 35 40M19 38 23 55 35 61M19 38 17 63 29 75 28 92M17 63 14 78 6 91" fill="none" stroke="#EDF4F2" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M35.5 39A6.5 6.5 0 1 1 48.5 39A6.5 6.5 0 1 1 35.5 39Z" fill="none" stroke="#7CC5BD" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M35.5 61A6.5 6.5 0 1 1 48.5 61A6.5 6.5 0 1 1 35.5 61Z" fill="none" stroke="#7CC5BD" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48 43 60 50 86 59M48 57 60 50 86 41" fill="none" stroke="#7CC5BD" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M71.0 4.0L96.0 4.0 96.0 34.0 71.0 34.0ZM78.0 8.0L89.0 8.0 89.0 30.0 78.0 30.0ZM73.0 6.2L76.0 6.2 76.0 9.2 73.0 9.2ZM91.0 6.2L94.0 6.2 94.0 9.2 91.0 9.2ZM73.0 13.8L76.0 13.8 76.0 16.8 73.0 16.8ZM91.0 13.8L94.0 13.8 94.0 16.8 91.0 16.8ZM73.0 21.2L76.0 21.2 76.0 24.2 73.0 24.2ZM91.0 21.2L94.0 21.2 94.0 24.2 91.0 24.2ZM73.0 28.8L76.0 28.8 76.0 31.8 73.0 31.8ZM91.0 28.8L94.0 28.8 94.0 31.8 91.0 31.8Z" fill="#EDF4F2" fill-rule="evenodd"/>
+  <path d="M68.1 67.9L92.9 64.4 96.9 93.1 72.1 96.6ZM75.6 70.9L86.5 69.3 89.4 90.1 78.5 91.7ZM70.4 69.7L73.4 69.3 73.8 72.3 70.8 72.7ZM88.2 67.2L91.2 66.8 91.6 69.8 88.6 70.2ZM71.4 76.9L74.4 76.5 74.8 79.4 71.8 79.9ZM89.2 74.4L92.2 74.0 92.6 76.9 89.6 77.4ZM72.4 84.1L75.4 83.6 75.8 86.6 72.8 87.0ZM90.2 81.6L93.2 81.1 93.6 84.1 90.6 84.5ZM73.4 91.2L76.4 90.8 76.8 93.8 73.8 94.2ZM91.2 88.7L94.2 88.3 94.6 91.3 91.6 91.7Z" fill="#EDF4F2" fill-rule="evenodd"/>
+</svg>

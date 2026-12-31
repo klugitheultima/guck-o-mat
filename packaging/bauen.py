@@ -37,6 +37,7 @@ DEB_DEPENDS = """libstdc++6, libgcc-s1, zlib1g, libexpat1, libgpg-error0, libcom
  libx11-6, libx11-xcb1, libxcb1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1,
  libxcb-randr0, libxcb-render0, libxcb-render-util0, libxcb-shape0, libxcb-shm0, libxcb-sync1,
  libxcb-util1, libxcb-xfixes0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0,
+ libxext6, libxrandr2, libpulse0, libva2, libva-drm2,
  libwayland-client0, libwayland-cursor0, libwayland-egl1"""
 
 
@@ -66,11 +67,7 @@ def neu(ordner):
 def symbol():
     from PIL import Image
 
-    def rang(pfad):
-        name = pfad.stem.lower()
-        return any(w in name for w in ("icon", "symbol", "logo", "endoskop"))
-
-    pngs = sorted((WURZEL / "data").rglob("*.png"), key=lambda p: (not rang(p), str(p)))
+    pngs = sorted((WURZEL / "data").rglob("*.png"), key=lambda p: (p.stem != "endoskop", str(p)))
     if not pngs:
         sys.exit("Kein PNG für das Programmsymbol in data/ gefunden")
     print("Symbol:", pngs[0])
@@ -102,6 +99,8 @@ def lizenzen():
         sys.exit("LICENSE (MIT) fehlt im Hauptordner")
     shutil.copy(eigene, ziel / "MIT-Endoskop.txt")
 
+    shutil.copy(WURZEL / "data/schrift/OFL.txt", ziel / "Barlow-OFL.txt")
+
     for name in ("pillow", "imageio-ffmpeg", "pyinstaller"):
         paket = metadata.distribution(name)
         for datei in paket.files or []:
@@ -130,7 +129,8 @@ def lizenzen():
         "darwin": "https://www.osxexperts.net (Apple Silicon), https://evermeet.cx/ffmpeg/ (Intel)",
     }[sys.platform]
     (ziel / "FFmpeg-Quellen.txt").write_text(
-        "FFmpeg wird als eigenständiges Programm mitgeliefert und als Unterprozess aufgerufen.\n"
+        "Diese Datei betrifft das eigenständige Programm ffmpeg, das als Unterprozess Videos aufnimmt.\n"
+        "Die FFmpeg-Bibliotheken von QtMultimedia sind davon getrennt (LGPL, siehe DRITTANBIETER.md).\n"
         "Lizenz: GNU GPL Version 3 (GPL-3.0.txt), da mit --enable-gpl gebaut.\n\n"
         f"Quelltext dieser Fassung: {quelle}\n"
         f"Herkunft und Bauanleitung der Programmdatei: {bauer}\n"
@@ -321,7 +321,7 @@ def pruefen(programm=None):
     if programm.suffix != ".AppImage":
         innen = (programm.parent.parent / "Resources" if sys.platform == "darwin"
                  else programm.parent / "_internal")
-        for name in ("MIT-Endoskop", "LGPL-3.0", "GPL-3.0", "FFmpeg-Quellen", "pillow-LICENSE"):
+        for name in ("MIT-Endoskop", "LGPL-3.0", "LGPL-2.1", "GPL-3.0", "Barlow-OFL", "FFmpeg-Quellen", "pillow-LICENSE"):
             if not (innen / "lizenzen" / f"{name}.txt").exists():
                 fehler.append(f"Lizenztext fehlt: {name}")
         if not any((innen / "data").rglob("*.png")):
@@ -333,6 +333,8 @@ def pruefen(programm=None):
             fehler.append("ffmpeg fehlt im Paket")
         else:
             subprocess.run([str(ffmpeg[0]), "-version"], check=True, stdout=subprocess.DEVNULL, timeout=60)
+        if not any(ordner.rglob("plugins/multimedia/*ffmpegmediaplugin*")):
+            fehler.append("FFmpeg-Plugin von QtMultimedia fehlt im Paket")
         if sys.platform.startswith("linux"):
             for so in innen.rglob("*.so*"):
                 r = subprocess.run(["ldd", str(so)], capture_output=True, text=True,

@@ -1,56 +1,58 @@
-"""Fenster für `--diagnose`: Bericht über unbekannte Kameras zum Kopieren."""
-import threading
-
-from PySide6.QtCore import QObject, Signal
+"""Bericht über unbekannte Kameras zum Kopieren, für `--diagnose` und die Hilfe."""
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QPlainTextEdit, QVBoxLayout
 
-from .app import programm
+from . import NAME
+from .bausteine import Bote, knopf, text
 from .diagnose import bericht
+from .stil import programm
 
 
-class _Bote(QObject):
-    fertig = Signal(str)
+class DiagnoseFenster(QDialog):
+    beendet = Signal()
+
+    def __init__(self, ip=None, interface=None, eltern=None):
+        super().__init__(eltern)
+        self.setWindowTitle(f"{NAME}, Diagnose")
+        self.resize(780, 560)
+        self.hinweis = text("Prüfe das Endoskop, das dauert bis zu 30 Sekunden …", "lauftext")
+        self.bericht = QPlainTextEdit(readOnly=True)
+        self.kopieren = knopf("Bericht kopieren", self._kopieren, "haupt")
+        self.kopieren.setEnabled(False)
+        aufbau = QVBoxLayout(self)
+        aufbau.setContentsMargins(28, 24, 28, 24)
+        aufbau.setSpacing(14)
+        aufbau.addWidget(text("Diagnose", "titel"))
+        aufbau.addWidget(self.hinweis)
+        aufbau.addWidget(self.bericht, 1)
+        reihe = QHBoxLayout()
+        reihe.addWidget(knopf("Schließen", self.close))
+        reihe.addStretch(1)
+        reihe.addWidget(self.kopieren)
+        aufbau.addLayout(reihe)
+        self.bote = Bote()
+        self.faden = self.bote.hintergrund(lambda: bericht(ip, interface), self._zeigen)
+        self.finished.connect(lambda _: self.beendet.emit())
+
+    def _zeigen(self, ergebnis, fehler):
+        if fehler:
+            self.hinweis.setText("Die Diagnose hat nicht geklappt. Kopiere die Meldung trotzdem, sie hilft weiter.")
+            self.bericht.setPlainText(f"{type(fehler).__name__}: {fehler}")
+        else:
+            self.hinweis.setText("Fertig. Lies den Bericht kurz durch und stelle ihn mit Hersteller und Modell "
+                                 "auf GitHub als Issue ein.")
+            self.bericht.setPlainText(ergebnis)
+        self.kopieren.setEnabled(True)
+
+    def _kopieren(self):
+        QGuiApplication.clipboard().setText(self.bericht.toPlainText())
+        self.kopieren.setText("Kopiert")
 
 
 def diagnose_zeigen(ip=None):
     app = programm()
-    fenster = QWidget()
-    fenster.setWindowTitle("Endoskop – Diagnose")
-    fenster.resize(760, 520)
-    hinweis = QLabel("Prüfe die Kamera, das dauert bis zu 30 Sekunden …")
-    hinweis.setWordWrap(True)
-    text = QPlainTextEdit(readOnly=True)
-    kopieren = QPushButton("Bericht kopieren")
-    kopieren.setEnabled(False)
-    aufbau = QVBoxLayout(fenster)
-    for teil in (hinweis, text, kopieren):
-        aufbau.addWidget(teil)
-
-    def zeigen(ergebnis):
-        text.setPlainText(ergebnis)
-        hinweis.setText("Fertig. Bitte den Bericht durchlesen und zusammen mit Hersteller und Modell "
-                        "auf GitHub als Issue einstellen.")
-        kopieren.setEnabled(True)
-
-    def kopiert():
-        QGuiApplication.clipboard().setText(text.toPlainText())
-        kopieren.setText("Kopiert")
-
-    bote = _Bote()
-    bote.fertig.connect(zeigen)
-    kopieren.clicked.connect(kopiert)
-
-    def lauf():
-        try:
-            ergebnis = bericht(ip)
-        except Exception as fehler:
-            ergebnis = f"Die Diagnose ist fehlgeschlagen: {type(fehler).__name__}: {fehler}"
-        try:
-            bote.fertig.emit(ergebnis)
-        except RuntimeError:
-            pass            # Fenster wurde schon geschlossen
-
+    fenster = DiagnoseFenster(ip)
+    fenster.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose)
     fenster.show()
-    threading.Thread(target=lauf, daemon=True).start()
     return app.exec()

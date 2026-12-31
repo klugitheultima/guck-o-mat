@@ -20,7 +20,7 @@ UNGENUTZT = [
         "QtWebEngineCore", "QtWebEngineWidgets", "QtWebEngineQuick", "QtWebChannel", "QtWebSockets",
         "QtPdf", "QtPdfWidgets", "QtCharts", "QtDataVisualization", "QtGraphs", "QtSql", "QtTest",
         "QtDesigner", "QtHelp", "QtUiTools", "QtXml", "QtBluetooth", "QtNfc", "QtSensors",
-        "QtSerialPort", "QtSerialBus", "QtNetwork", "QtPositioning", "QtLocation", "QtScxml", "QtStateMachine",
+        "QtSerialPort", "QtSerialBus", "QtPositioning", "QtLocation", "QtScxml", "QtStateMachine",
         "QtRemoteObjects", "QtSpatialAudio", "QtTextToSpeech", "QtHttpServer", "QtConcurrent",
         "Qt3DCore", "Qt3DRender", "Qt3DInput", "Qt3DLogic", "Qt3DAnimation", "Qt3DExtras",
     )
@@ -43,9 +43,12 @@ WEG = re.compile(
     r"(plugins/(platforminputcontexts/.*virtualkeyboard|platformthemes/.*gtk3|egldeviceintegrations/"
     r"|platforms/.*(eglfs|linuxfb|minimal|vnc|vkkhr|direct2d)|generic/|sqldrivers/|qmltooling/|networkinformation/|tls/"
     r"|wayland-graphics-integration-server/|imageformats/.*(pdf|tga|wbmp|icns|tiff))"
-    r"|/qml/|Qt6?(Qml|Quick|VirtualKeyboard|Pdf|Labs|EglFS|WaylandCompositor|WaylandEglCompositor)"
+    r"|/qml/|Qt6?(VirtualKeyboard|Pdf|Labs|EglFS|WaylandCompositor|WaylandEglCompositor|WebEngine|3D"
+    r"|Charts|Graphs|DataVisualization|MultimediaQuick|Quick3D|QuickControls|QuickTemplates)"
     r"|opengl32sw)"
 )
+# Nur unter Linux ist das FFmpeg-Plugin von QtMultimedia gegen Qml und Quick gelinkt.
+QML = re.compile(r"/(lib)?Qt6?(Qml|Quick)")
 # Müssen vom Zielsystem kommen, sonst passen sie nicht zu dessen glibc, Grafiktreiber oder
 # Schriftkonfiguration (Auswahl aus der excludelist des AppImage-Projekts).
 VOM_SYSTEM = re.compile(
@@ -56,6 +59,8 @@ UEBERSETZUNG = re.compile(r"/translations/(?!qt(base)?_(de|en)\.qm)")
 def behalten(eintrag):
     ziel = "/" + eintrag[0].replace("\\", "/")
     if LINUX and VOM_SYSTEM.match(eintrag[0]):
+        return False
+    if not LINUX and QML.search(ziel):
         return False
     return not (WEG.search(ziel) or UEBERSETZUNG.search(ziel))
 

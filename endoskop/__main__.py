@@ -3,6 +3,8 @@ import argparse
 import os
 import sys
 
+from . import NAME
+
 
 def main():
     # Windows-Programme ohne Konsole haben weder stdout noch stderr.
@@ -17,12 +19,12 @@ def main():
         if original:
             os.environ["LD_LIBRARY_PATH"] = original
 
-    parser = argparse.ArgumentParser(prog="endoskop", description="Bild eines WLAN-Endoskops anzeigen")
+    parser = argparse.ArgumentParser(prog="endoskop", description=f"{NAME}: Bild eines WLAN-Endoskops anzeigen")
     parser.add_argument("--test", action="store_true", help="Testbild statt Kamera, WLAN bleibt unverändert")
     parser.add_argument("--ip", help="Adresse der Kamera, falls sie nicht gefunden wird")
     parser.add_argument("--protokoll", help="Kameraprotokoll fest vorgeben")
     parser.add_argument("--selbsttest", action="store_true",
-                        help="Testbild, Foto und Video prüfen, Rückgabewert 0 oder 1")
+                        help="Testbild, Foto, Video und Abspielen prüfen, Rückgabewert 0 oder 1")
     parser.add_argument("--diagnose", action="store_true",
                         help="Bericht über eine unbekannte Kamera erstellen")
     argumente = parser.parse_args()

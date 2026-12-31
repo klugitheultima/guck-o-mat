@@ -132,6 +132,23 @@ class Videos(Basis):
         self.aehnlich(bildpunkt(lauf.pfad, 0.8, 160, 5), (0, 0, 0))
         self.aehnlich(bildpunkt(lauf.pfad, 0.8, 160, 120), (40, 160, 40))
 
+    def test_vorschau_mit_dauer(self):
+        lauf = self.starte()
+        lauf.bild(jpeg())
+        time.sleep(1.2)
+        lauf.stopp()
+        self.assertTrue(lauf.warten(20))
+        bild, dauer = aufnahme.video_vorschau(lauf.pfad, 160)
+        self.assertEqual(bild.size, (160, 120))
+        self.assertAlmostEqual(dauer, 1.2, delta=0.15)
+
+    def test_vorschau_kaputte_datei(self):
+        os.makedirs(self.ordner)
+        pfad = os.path.join(self.ordner, "kaputt.mp4")
+        with open(pfad, "wb") as datei:
+            datei.write(b"kein Video")
+        self.assertEqual(aufnahme.video_vorschau(pfad), (None, None))
+
     def test_ungerade_groesse(self):
         lauf = self.starte()
         lauf.bild(jpeg(321, 241))

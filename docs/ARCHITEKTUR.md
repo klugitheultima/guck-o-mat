@@ -47,3 +47,16 @@ def netze() -> list[tuple[str, int]]         # (ssid, signal), stärkstes zuerst
 def verbinden(ssid, passwort) -> str         # gibt Interface zurück
 def trennen(vorherige_uuid=None)             # trennt Kamera, stellt vorheriges WLAN wieder her
 ```
+
+## WLAN halten (0.2)
+```python
+# wlan.py
+def internet_ueber_kabel() -> bool | None     # Standardroute über Kabel? None = unbekannt, keine Anfrage ins Internet
+class Waechter:                               # hält das Kamera-WLAN, solange das Programm verbunden ist
+    def __init__(self, ssid, passwort, on_status): ...   # on_status(zustand, text): "ok" | "verloren" | "wiederverbunden" | "aufgegeben"
+    def start(self): ...
+    def stop(self): ...                       # vor trennen() aufrufen, danach greift er nie mehr ein
+def aufraeumen()                              # Programmstart: Reste nach einem Absturz beseitigen
+def signalstaerke(interface=None) -> int | None  # 0..100 des verbundenen WLANs, None = unbekannt; löst keine Suche aus
+```
+Fremde WLAN-Profile werden nie verändert, nur das eigene Kameraprofil.

@@ -1,6 +1,7 @@
 """Fotos und Videos speichern. Ohne Qt, damit es sich allein testen lässt."""
 import io
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -34,19 +35,21 @@ def ffmpeg_pfad():
 
 
 def video_vorschau(pfad, breite=800):
-    """Erstes Bild eines Videos oder None."""
+    """-> (erstes Bild oder None, Dauer in Sekunden oder None)"""
     ffmpeg = ffmpeg_pfad()
     if not ffmpeg:
-        return None
+        return None, None
     try:
-        roh = subprocess.run(
-            [ffmpeg, "-v", "error", "-i", "file:" + pfad, "-frames:v", "1",
+        lauf = subprocess.run(
+            [ffmpeg, "-hide_banner", "-i", "file:" + pfad, "-frames:v", "1",
              "-vf", f"scale='min({breite},iw)':-2", "-f", "image2pipe", "-c:v", "png", "-"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=15, creationflags=OHNE_FENSTER).stdout
-        return Image.open(io.BytesIO(roh)).convert("RGB")
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=15, creationflags=OHNE_FENSTER)
+        laenge = re.search(rb"Duration: (\d+):(\d+):([\d.]+)", lauf.stderr)
+        dauer = int(laenge[1]) * 3600 + int(laenge[2]) * 60 + float(laenge[3]) if laenge else None
+        return Image.open(io.BytesIO(lauf.stdout)).convert("RGB"), dauer
     except (OSError, subprocess.SubprocessError):
-        return None
+        return None, None
 
 
 def neue_datei(ordner, endung, jetzt=None):

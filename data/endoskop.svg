@@ -1,8 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <rect x="8" y="8" width="240" height="240" rx="48" fill="#23272b"/>
-  <path d="M56 236V176a48 48 0 0 1 48-48h40" fill="none" stroke="#1f6fb5" stroke-width="28"/>
-  <circle cx="152" cy="116" r="68" fill="#f2f2f2"/>
-  <circle cx="152" cy="116" r="52" fill="#11151a"/>
-  <circle cx="152" cy="116" r="30" fill="#2a7fc8"/>
-  <circle cx="138" cy="102" r="11" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="glas" cx=".38" cy=".34" r=".8"><stop offset="0" stop-color="#2B6270"/><stop offset=".55" stop-color="#1A4752"/><stop offset="1" stop-color="#0A2027"/></radialGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="212" fill="#1A4752"/>
+  <circle cx="512" cy="512" r="410" fill="#10313A"/>
+  <circle cx="512.0" cy="190.0" r="38" fill="#FFD166"/><circle cx="512.0" cy="190.0" r="58" fill="#FFD166" opacity=".18"/><circle cx="701.3" cy="251.5" r="38" fill="#FFD166"/><circle cx="701.3" cy="251.5" r="58" fill="#FFD166" opacity=".18"/><circle cx="818.2" cy="412.5" r="38" fill="#FFD166"/><circle cx="818.2" cy="412.5" r="58" fill="#FFD166" opacity=".18"/><circle cx="818.2" cy="611.5" r="38" fill="#FFD166"/><circle cx="818.2" cy="611.5" r="58" fill="#FFD166" opacity=".18"/><circle cx="701.3" cy="772.5" r="38" fill="#FFD166"/><circle cx="701.3" cy="772.5" r="58" fill="#FFD166" opacity=".18"/><circle cx="512.0" cy="834.0" r="38" fill="#FFD166"/><circle cx="512.0" cy="834.0" r="58" fill="#FFD166" opacity=".18"/><circle cx="322.7" cy="772.5" r="38" fill="#FFD166"/><circle cx="322.7" cy="772.5" r="58" fill="#FFD166" opacity=".18"/><circle cx="205.8" cy="611.5" r="38" fill="#FFD166"/><circle cx="205.8" cy="611.5" r="58" fill="#FFD166" opacity=".18"/><circle cx="205.8" cy="412.5" r="38" fill="#FFD166"/><circle cx="205.8" cy="412.5" r="58" fill="#FFD166" opacity=".18"/><circle cx="322.7" cy="251.5" r="38" fill="#FFD166"/><circle cx="322.7" cy="251.5" r="58" fill="#FFD166" opacity=".18"/>
+  <circle cx="512" cy="512" r="226" fill="#EDF4F2"/>
+  <circle cx="512" cy="512" r="196" fill="url(#glas)"/>
+  <circle cx="440" cy="440" r="42" fill="#EDF4F2"/>
 </svg>

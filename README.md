@@ -10,7 +10,9 @@ Livebild, Fotos und Videos ohne Handy-App. Keine Werbung, keine Telemetrie, kein
 - Mit dem WLAN des Endoskops verbinden und danach das vorherige WLAN wiederherstellen
 - Großes Livebild, drehen, spiegeln, Vollbild
 - Fotos im Original der Kamera, Videos als MP4 (H.264)
-- Galerie mit Vorschau, Löschen über den Papierkorb
+- Galerie mit Vorschau, Videos laufen direkt im Programm, Löschen über den Papierkorb
+- Anzeige der WLAN-Stärke und Hinweis, wenn das Bild stockt
+- Hilfe im Programm (F1), auch zu WLAN und Internet
 
 ## Herunterladen und installieren
 
@@ -41,14 +43,14 @@ Unter Windows heißt der Pfad `.venv\Scripts\python` statt `.venv/bin/python`.
 
 1. Endoskop einschalten.
 2. **Verbinden** drücken. Während der Verbindung hat der Computer über WLAN kein Internet.
-3. **Foto** (Leertaste) oder **Aufnahme** (Taste R, nochmal drücken zum Beenden).
+3. **Foto** (Leertaste) oder **Video** (Taste R, nochmal drücken zum Beenden).
 4. **Trennen** drücken oder das Fenster schließen. Das vorherige WLAN kommt zurück.
 
 War der Computer schon vor dem Start im WLAN des Endoskops, bleibt er auch danach dort.
 
 Klappt das Verbinden nicht, das WLAN des Endoskops von Hand auswählen (beim KS Tools beginnt der
-Name mit `KSTOOLS CAM`, Passwort `12345678`) und im Programm **WLAN ist verbunden** drücken.
-Für andere Modelle gibt es **Anderes WLAN …**.
+Name mit `KSTOOLS CAM`, Passwort `12345678`) und im Programm **Ich habe das WLAN von Hand verbunden** drücken.
+Für andere Modelle gibt es **Anderes WLAN wählen**.
 
 Vollbild: F11, beenden mit Esc. Gespeichert wird im Ordner `Endoskop` unter Bilder und Videos.
 Setzt das Bild während einer Aufnahme aus, bleibt im Video das letzte Bild stehen. Nach 30 Sekunden
@@ -62,7 +64,7 @@ Weitere Startoptionen:
 | `--ip ADRESSE` | Adresse der Kamera vorgeben |
 | `--protokoll NAME` | Kameraprotokoll vorgeben |
 | `--diagnose` | Bericht über eine unbekannte Kamera |
-| `--selbsttest` | prüft Bild, Foto und Video ohne Kamera |
+| `--selbsttest` | prüft Bild, Foto, Video und Abspielen ohne Kamera |
 
 ## Geräte
 
@@ -96,13 +98,16 @@ Diese Projekte haben die Protokolle solcher Kameras dokumentiert:
 
 ## Rechtliches
 
-[MIT-Lizenz](LICENSE). Dieses Projekt steht in keiner Verbindung zu KS Tools oder inskam.
+[MIT-Lizenz](LICENSE). Das Schriimo-Logo (`data/schriimo.svg`) ist davon ausgenommen und darf ohne Erlaubnis
+nicht für andere Projekte verwendet werden. Die Schrift Barlow steht unter der [SIL Open Font License](data/schrift/OFL.txt).
+
+Dieses Projekt steht in keiner Verbindung zu KS Tools oder inskam.
 Marken gehören ihren Inhabern.
 
 ## English
 
 Simple desktop viewer for WiFi endoscopes, built for the KS Tools 550.7560: live picture, photos,
-MP4 recording and a small gallery. The user interface is in German. No ads, no telemetry.
+MP4 recording and a gallery with built-in video player. The user interface is in German. No ads, no telemetry.
 
 - **Download:** `.deb`, AppImage, Windows installer/ZIP and macOS app on the Releases page.
   Windows and macOS have **not been tested on real hardware yet**. On macOS, join the camera WiFi manually.
@@ -112,4 +117,4 @@ MP4 recording and a small gallery. The user interface is in German. No ads, no t
 - **Unknown camera:** join its WiFi, start the program with `--diagnose` and open an issue with the report.
   Remove anything private first.
 
-MIT license. Not affiliated with KS Tools or inskam. Protocol credits are listed above.
+MIT license, except for the Schriimo logo (`data/schriimo.svg`). Barlow font: SIL Open Font License. Not affiliated with KS Tools or inskam. Protocol credits are listed above.

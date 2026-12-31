@@ -1,4 +1,4 @@
-"""Prüft ein fertiges Paket ohne Kamera: Testbild, Foto und Video über die echte Oberfläche."""
+"""Prüft ein fertiges Paket ohne Kamera: Testbild, Foto, Video und Abspielen über die echte Oberfläche."""
 import os
 import re
 import subprocess
@@ -24,18 +24,19 @@ def _pruefen(ordner):
 
     app = programm()
     fotos, videos = os.path.join(ordner, "Fotos"), os.path.join(ordner, "Videos")
-    fenster = Fenster(test=True, foto_ordner=fotos, video_ordner=videos)
+    fenster = Fenster(test=True, foto_ordner=fotos, video_ordner=videos,
+                      einstellungen=os.path.join(ordner, "einstellungen.ini"))
     # Dialoge würden ohne Benutzer ewig warten.
     meldungen = []
-    fenster._fehler = lambda text: meldungen.append(str(text))
+    fenster._fehler = lambda titel, text: meldungen.append(f"{titel}: {text}")
     fenster.show()
     try:
-        fenster.verbinden_umschalten()
+        fenster.verbinden()
         _warte(app, lambda: fenster.bild_da, 15, "Testbild")
         print("Testbild: in Ordnung")
 
         fenster.foto()
-        _warte(app, lambda: meldungen or "Foto gespeichert" in fenster.meldung.text(), 10, "Foto")
+        _warte(app, lambda: meldungen or "Foto gespeichert" in fenster.kurz_text, 10, "Foto")
         if meldungen:
             raise RuntimeError(meldungen[0])
         foto = os.path.join(fotos, os.listdir(fotos)[0])
@@ -63,6 +64,16 @@ def _pruefen(ordner):
         if abs(sekunden - aufnahme.dauer) > 0.3:
             raise RuntimeError(f"Video {sekunden:.2f} s statt {aufnahme.dauer:.2f} s")
         print(f"Video: in Ordnung ({sekunden:.2f} s, echte Zeit {aufnahme.dauer:.2f} s)")
+
+        fenster.zeige_galerie()
+        betrachter = fenster.galerie.betrachter
+        fenster.galerie.filtern("video")
+        fenster.galerie.raster.setCurrentRow(0)
+        fenster.galerie.oeffne_auswahl()
+        _warte(app, lambda: betrachter.bilder_gezeigt or betrachter.k_extern.isVisible(), 15, "Video abspielen")
+        if not betrachter.bilder_gezeigt:
+            raise RuntimeError("Abspielen: " + betrachter.flaeche.text)
+        print("Abspielen im Programm: in Ordnung")
     finally:
         fenster.close()
         _warte(app, lambda: fenster.fertig, 40, "Beenden")
