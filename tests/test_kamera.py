@@ -297,7 +297,8 @@ class Diagnose(Fall):
     def test_bericht(self):
         sim = self.simulator("roh", lambda v, n: senden(v))
         with mock.patch.object(diagnose, "TCP_PORTS", (sim.port,)), \
-                mock.patch.object(diagnose, "UDP_GRUESSE", ((freier_port(), b"x"),)):
+                mock.patch.object(diagnose, "UDP_GRUESSE", ((freier_port(), b"x"),)), \
+                mock.patch.object(diagnose, "griff_bericht", return_value=["Modell: X"]), mock.patch("builtins.print"):
             text = diagnose.bericht(ip="127.0.0.1")
         self.assertIn("Erkannt: Roh-JPEG", text)
         self.assertIn("320x240", text)

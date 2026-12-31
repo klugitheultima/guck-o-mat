@@ -6,9 +6,9 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QListWidget, QL
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from . import NAME, __version__, stil, wlan
-from .bausteine import Figur, Logo, knopf, text
+from .bausteine import Figur, Logo, Marke, knopf, text
 
-GITHUB = "https://github.com/klugitheultima/freies-endoskop"
+GITHUB = "https://github.com/klugitheultima/guck-o-mat"
 
 
 def springt_zurueck():
@@ -54,12 +54,31 @@ def themen(foto_ordner, video_ordner):
          "<p>Das Endoskop zeigt sein Bild nur einer App gleichzeitig. Schließe die App auf dem Handy ganz "
          "oder schalte dort das WLAN aus.</p>"
          "<p>Bleibt es dunkel: Endoskop aus- und einschalten, dann <b>Trennen</b> und neu <b>Verbinden</b>.</p>"),
+        ("Bild verbessern",
+         "<p>Drücke <b>Bild</b> und wähle, was am besten passt: <b>Automatisch</b> für den Alltag, <b>Dunkle "
+         "Stellen</b> für tiefe Löcher, <b>Scharf</b> für feine Risse. <b>Original zeigen</b> hältst du gedrückt, um "
+         "zu vergleichen. Unter <b>Feineinstellung</b> stellst du alles selbst ein.</p>"
+         "<p>Zoomen: am Mausrad drehen. Verschieben: das Bild mit der Maus ziehen. Zoomen macht das Bild größer, aber "
+         "nicht genauer.</p>"
+         "<p>Beim Foto wird das unveränderte Original immer mitgespeichert, das verbesserte liegt daneben. Videos "
+         "zeigen immer das unveränderte Kamerabild.</p>"
+         "<p><b>Bestes Foto</b>: Ist der Schalter an, rechnet das Programm aus mehreren Bildern rund um den "
+         "Auslöser ein schärferes Foto mit weniger Rauschen. In der Galerie wechselst du unter dem Foto zwischen "
+         "<b>Bestes Foto</b> und <b>Original</b>.</p>"),
         ("Tasten", None),
         ("Fotos und Videos",
          "<p>Alles liegt auf deinem Computer:</p>"
          f"<p>Fotos: <b>{foto_ordner}</b><br>Videos: <b>{video_ordner}</b></p>"
          "<p>Setzt das Bild während einer Aufnahme kurz aus, bleibt im Video das letzte Bild stehen. "
          "Nach 30 Sekunden ohne Bild wird die Aufnahme beendet und gespeichert.</p>"),
+        ("Video bearbeiten",
+         "<p>Öffne ein Video in der Galerie und drücke <b>Bearbeiten</b>.</p>"
+         "<ol><li>Kürzen: Ziehe die beiden grünen Griffe unter dem Bild. Oder halte das Video an der richtigen Stelle "
+         "an und drücke <b>Anfang hier</b> oder <b>Ende hier</b>. Mit den Pfeiltasten geht es Bild für Bild. "
+         "<b>Ruhige Stelle</b> schlägt dir den Teil mit dem wenigsten Wackeln vor.</li>"
+         "<li>Rechts stellst du Schwarz-Weiß und die Farben ein. <b>Video glätten</b> nimmt das Wackeln heraus, das "
+         "siehst du erst im fertigen Video.</li>"
+         "<li>Drücke <b>Als neues Video speichern</b>. Das Original bleibt, wie es ist.</li></ol>"),
         ("Diagnose",
          "<p>Dein Endoskop wird nicht erkannt? Die Diagnose prüft, wie es antwortet, und schreibt einen "
          "kurzen Bericht. Verbinde den Computer vorher mit dem WLAN des Endoskops.</p>"
@@ -69,12 +88,13 @@ def themen(foto_ordner, video_ordner):
 
 
 FIGUREN = {"Verbinden": "verbinden", "Internet": "wlan-weg", "Das WLAN springt zurück": "wlan-weg",
-           "Kein Bild": "kein-signal", "Fotos und Videos": "galerie", "Diagnose": "hilfe"}
+           "Kein Bild": "kein-signal", "Fotos und Videos": "galerie", "Diagnose": "hilfe",
+           "Video bearbeiten": "schneiden", "Bild verbessern": "bild"}
 TASTEN = (("Leertaste", "Foto machen, im Video abspielen oder anhalten"),
           ("R", "Video starten und stoppen"),
           ("F11", "Vollbild ein und aus"),
           ("Esc", "Vollbild verlassen oder eine Seite zurück"),
-          ("Pfeil links, rechts", "vorherige oder nächste Aufnahme"),
+          ("Pfeil links, rechts", "vorherige oder nächste Aufnahme, beim Bearbeiten ein Bild weiter"),
           ("F1", "Hilfe öffnen"),
           ("Tab, Eingabe", "Knöpfe ohne Maus bedienen"))
 
@@ -180,18 +200,19 @@ class Hilfe(QWidget):
 
     @staticmethod
     def _ueber(aufbau):
-        aufbau.addWidget(Logo(230, 0.95))
-        fliess = text(absaetze(f"<p>{NAME}, Version {__version__}<br>"
-                      "Freies Programm von Schriimo für WLAN-Endoskope. Ohne Werbung, ohne Datensammeln, "
+        aufbau.addWidget(Marke(480))
+        fliess = text(absaetze(f"<p><b>{NAME}</b>, Version {__version__}</p>"
+                      "<p>Freies Programm von Schriimo für WLAN-Endoskope. Ohne Werbung, ohne Datensammeln, "
                       "ohne Internetzugriff.</p>"
                       f"<p>Quelltext und Hilfe: <a href='{GITHUB}' style='color:{stil.KREIDE}'>"
                       f"{GITHUB.removeprefix('https://')}</a></p>"
-                      "<p>MIT-Lizenz, das Schriimo-Logo ist davon ausgenommen. Schrift: Barlow (OFL).<br>"
-                      "Keine Verbindung zu KS Tools oder inskam.</p>"), "lauftext")
+                      "<p>MIT-Lizenz, die Logos von Guck-O-Mat und Schriimo sind davon ausgenommen. Schrift: Barlow (OFL).<br>"
+                      "Läuft unter Linux, Windows und macOS ab Version 15. Keine Verbindung zu KS Tools oder inskam.</p>"), "lauftext")
         fliess.setTextFormat(Qt.TextFormat.RichText)
         fliess.setOpenExternalLinks(True)
         fliess.setMaximumWidth(740)
         aufbau.addWidget(fliess)
+        aufbau.addWidget(Logo(170, 0.95))
 
     def zeige_thema(self, titel):
         for zeile in range(self.liste.count()):

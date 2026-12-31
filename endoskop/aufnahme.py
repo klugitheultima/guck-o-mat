@@ -55,7 +55,10 @@ def video_vorschau(pfad, breite=800):
 def neue_datei(ordner, endung, jetzt=None):
     """Legt eine leere Datei mit Zeitstempel an, überschreibt nie etwas."""
     os.makedirs(ordner, exist_ok=True)
-    stamm = "Endoskop_" + (jetzt or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
+    return _anlegen(ordner, "Endoskop_" + (jetzt or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S"), endung)
+
+
+def _anlegen(ordner, stamm, endung):
     nummer = 1
     while True:
         zusatz = "" if nummer == 1 else f"_{nummer}"
@@ -65,6 +68,25 @@ def neue_datei(ordner, endung, jetzt=None):
             return pfad
         except FileExistsError:
             nummer += 1
+
+
+# Abgeleitete Dateien heißen wie das Original mit einer dieser Endungen am Namen.
+KENNUNGEN = {"bestes-foto": "Bestes Foto", "verbessert": "Verbessert", "markiert": "Markiert",
+             "bearbeitet": "Bearbeitet"}
+_ABLEGER = re.compile(rf"(.+?)_({'|'.join(KENNUNGEN)})(?:_\d+)?$")
+
+
+def zerlegen(pfad):
+    """-> (Name des Originals ohne Endung, Kennung oder None)"""
+    stamm = os.path.splitext(os.path.basename(pfad))[0]
+    treffer = _ABLEGER.match(stamm)
+    return (treffer[1], treffer[2]) if treffer else (stamm, None)
+
+
+def ableger_datei(original, kennung, endung=None):
+    """Legt neben dem Original eine leere Datei für eine abgeleitete Fassung an, überschreibt nie etwas."""
+    stamm = f"{zerlegen(original)[0]}_{kennung}"
+    return _anlegen(os.path.dirname(original), stamm, endung or os.path.splitext(original)[1])
 
 
 def umformen(bild, drehung=0, gespiegelt=False):
@@ -89,6 +111,19 @@ def speichere_foto(jpeg, ordner, drehung=0, gespiegelt=False):
         pfad = neue_datei(ordner, ".jpg")
         with open(pfad, "wb") as datei:
             datei.write(jpeg)
+        return pfad
+    except Exception as fehler:
+        if pfad:
+            _loeschen(pfad)
+        raise AufnahmeFehler(f"Das Foto konnte nicht gespeichert werden: {fehler}") from fehler
+
+
+def speichere_ableger(bild, original, kennung, drehung=0, gespiegelt=False):
+    """Speichert ein errechnetes PIL-Bild als eigene Datei neben dem Original."""
+    pfad = None
+    try:
+        pfad = ableger_datei(original, kennung, ".jpg")
+        umformen(bild, drehung, gespiegelt).save(pfad, "JPEG", quality=95, subsampling=0)
         return pfad
     except Exception as fehler:
         if pfad:
@@ -216,7 +251,7 @@ class Aufnahme:
              "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % groesse,
              "-framerate", str(BILDRATE), "-i", "-", "-an",
              "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-g", str(BILDRATE * 2),
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-g", str(BILDRATE),
              "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
              "-movflags", "+faststart", "file:" + self.pfad],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=meldungen,

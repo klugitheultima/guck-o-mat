@@ -309,11 +309,11 @@ class Netz:
             raise ProtokollFehler("Das WLAN-Gerät ist nicht mehr verfügbar.")
         return sock
 
-    def udp(self):
+    def udp(self, port=0):
         sock = self._socket(socket.SOCK_DGRAM)
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
-            sock.bind(("", 0))
+            sock.bind(("", port))
         except OSError:
             sock.close()
             raise

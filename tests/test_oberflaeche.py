@@ -1,7 +1,11 @@
 """Oberfläche mit nachgemachtem WLAN; das echte WLAN und die Kamera bleiben unberührt."""
 import io
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -9,7 +13,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
 except ImportError as fehler:
     raise unittest.SkipTest(f"PySide6 fehlt: {fehler}")
@@ -18,8 +22,12 @@ from PIL import Image
 
 from endoskop import app as app_modul
 from endoskop import aufnahme, galerie, wlan
+from endoskop import werkbank as bank_modul
+from endoskop.bildfeld import NEUTRAL
+from endoskop.markierungen import zurueckrechnen
 from endoskop.guete import Bildtakt, Signalguete
 from endoskop.kamera import Testkamera
+from endoskop.spieler import Spieler
 
 
 class Waechter:
@@ -95,8 +103,9 @@ class Basis(unittest.TestCase):
     def schliessen(self, fenster):
         fenster.close()
         self.warte(lambda: fenster.fertig)
+        self.assertFalse(fenster._bild_faden.is_alive())
 
-    def warte(self, bedingung, sekunden=15):
+    def warte(self, bedingung, sekunden=60):
         ende = time.monotonic() + sekunden
         while not bedingung():
             self.assertLess(time.monotonic(), ende, "Zeit abgelaufen")
@@ -181,7 +190,7 @@ class Verbindung(Basis):
         self.warte(lambda: f.bild_da)
         QTest.keyClick(f, Qt.Key.Key_Space)
         self.warte(lambda: f.kurz_text == "Foto gespeichert")
-        self.assertEqual(len(os.listdir(self.fotos)), 1)
+        self.assertEqual(len([n for n in os.listdir(self.fotos) if "bestes" not in n]), 1)
         QTest.keyClick(f, Qt.Key.Key_R)
         lauf = f.aufnahme
         self.warte(lambda: lauf.dauer > 0.5)
@@ -311,21 +320,269 @@ class Guete(unittest.TestCase):
             self.assertFalse(bilder.stockt(zeit))
 
 
+class Bild(Basis):
+    def setUp(self):
+        super().setUp()
+        self.f = self.fenster(test=True)
+        self.f.verbinden()
+        self.warte(lambda: self.f.bild_da and len(self.f.letzte) == app_modul.FOTO_BILDER)
+
+    def fotos_nach(self, anzahl):
+        self.f.foto()
+        self.warte(lambda: not any(f.is_alive() for f in self.f.bote.faeden))
+        self.app.processEvents()
+        namen = sorted(os.listdir(self.fotos))
+        self.assertEqual(len(namen), anzahl, namen)
+        return namen
+
+    def test_original_bleibt_unveraendert_neben_verbessertem_foto(self):
+        self.f.k_bestes.setChecked(False)
+        self.fotos_nach(1)
+        self.f.bildfeld.vorgaben["Dunkle Stellen"].click()
+        self.f._kurz_vorbei()
+        self.assertIn("Bild: Dunkle Stellen", self.f.schild.text)
+        jpegs = []
+        self.f.aufnahme_umschalten()
+        lauf = self.f.aufnahme
+        echt = lauf.bild
+        lauf.bild = lambda jpeg, *lage: (jpegs.append(jpeg), echt(jpeg, *lage))
+        time.sleep(1.1)                # neuer Zeitstempel
+        jpeg = self.f.jpeg
+        namen = self.fotos_nach(3)
+        self.f.aufnahme_stoppen()
+        verbessert = [n for n in namen if n.endswith("_verbessert.jpg")]
+        self.assertEqual(len(verbessert), 1)
+        original = verbessert[0].replace("_verbessert", "")
+        with open(os.path.join(self.fotos, original), "rb") as datei:
+            self.assertEqual(datei.read(), jpeg)
+        self.warte(lambda: jpegs)
+        self.assertTrue(all(j[:2] == b"\xff\xd8" for j in jpegs))      # die Aufnahme bekommt das Rohbild
+
+    def test_bestes_foto_wird_mit_dem_original_zusammengefasst(self):
+        from endoskop.bestes_foto import Ergebnis
+        rot = Image.new("RGB", (640, 480), "red")
+        with mock.patch.object(app_modul, "bestes_foto", lambda *_: Ergebnis(rot, 0, 5, "")):
+            namen = self.fotos_nach(2)
+        self.assertTrue(namen[1].endswith("_bestes-foto.jpg"), namen)
+        self.f.zeige_galerie()
+        g = self.f.galerie
+        self.assertEqual(g.raster.count(), 1)
+        self.assertEqual(g.raster.item(0).data(galerie.KENNUNG), "Bestes Foto")
+        g.raster.setCurrentRow(0)
+        g.oeffne_auswahl()
+        self.assertTrue(g.betrachter.pfad.endswith("_bestes-foto.jpg"))
+        g.betrachter.wahl_reihe.itemAt(1).widget().click()
+        self.assertEqual(os.path.basename(g.betrachter.pfad), namen[0])
+
+        class Datei:
+            def __init__(self, pfad):
+                self.pfad = pfad
+
+            def moveToTrash(self):
+                os.unlink(self.pfad)
+                return True
+        with mock.patch.object(galerie, "QFile", Datei):
+            self.antworten = [2, 1]
+            g.betrachter.loeschen()
+            self.assertEqual(len(os.listdir(self.fotos)), 2)
+            g.betrachter.loeschen()    # nur das Original
+            self.assertEqual(os.listdir(self.fotos), [namen[1]])
+
+    def test_fehler_beim_rechnen_laesst_das_original(self):
+        def kaputt(*_):
+            raise RuntimeError("Test")
+        with mock.patch.object(app_modul, "bestes_foto", kaputt):
+            self.fotos_nach(1)
+        self.assertEqual(self.f.kurz_text, "Nur das Original ist gespeichert")
+        self.assertEqual(self.dialoge, [])
+
+    def test_vorgabe_bleibt_ueber_neustart(self):
+        feld = self.f.bildfeld
+        feld.vorgaben["Automatisch"].click()
+        self.assertEqual([n for n, k in feld.vorgaben.items() if k.isChecked()], ["Automatisch"])
+        self.assertEqual(self.fenster(test=True).bildfeld.name, "Automatisch")
+        feld.regler["schaerfe"].setze(90)
+        self.assertEqual(feld.name, "Eigene Einstellung")
+        self.assertFalse(any(k.isChecked() for k in feld.vorgaben.values()))
+        self.assertEqual(self.fenster(test=True).bildfeld.regler["schaerfe"].wert, 90)
+        feld.k_original.setDown(True)
+        feld.k_original.pressed.emit()
+        self.assertEqual(feld.anzeige, NEUTRAL)
+        self.assertEqual(feld.einstellungen.schaerfe, 90)
+        feld.k_original.setDown(False)
+        feld.k_original.released.emit()
+        self.assertEqual(feld.anzeige.schaerfe, 90)
+
+    def test_zoom_haelt_die_stelle_unter_der_maus(self):
+        from endoskop.markierungen import ausrichten
+        feld = self.f.bildfeld
+        for lage in ((0, False), (90, False), (180, True), (270, True)):
+            feld.zoom_zurueck()
+            punkt = (0.7, 0.4)         # im gezeigten Bild
+            roh = zurueckrechnen([punkt], lage)[0]
+            for _ in range(4):
+                feld.rollen(1, punkt, lage)
+            e = feld.einstellungen
+            self.assertAlmostEqual(e.zoom, 1.2 ** 4, places=5)
+            gezeigt = ausrichten([((roh[0] - e.x) * e.zoom + 0.5, (roh[1] - e.y) * e.zoom + 0.5)], lage)[0]
+            self.assertAlmostEqual(gezeigt[0], 0.7, places=5)
+            self.assertAlmostEqual(gezeigt[1], 0.4, places=5)
+            feld.ziehen((-5, 5), lage)     # bleibt am Rand stehen
+            self.assertLessEqual(feld.einstellungen.x + 0.5 / e.zoom, 1.000001)
+            self.assertGreaterEqual(feld.einstellungen.y - 0.5 / e.zoom, -0.000001)
+        self.assertTrue(self.f.k_zoom.isVisible())
+        self.f.k_zoom.click()
+        self.assertFalse(self.f.k_zoom.isVisible())
+
+
+class Ende(unittest.TestCase):
+    def test_programm_endet_sauber_mitten_in_der_aufnahme(self):
+        ablauf = """
+import sys
+from PySide6.QtCore import QTimer
+from endoskop.app import Fenster, programm
+app = programm()
+f = Fenster(test=True, foto_ordner=sys.argv[1], video_ordner=sys.argv[1], einstellungen=sys.argv[1] + "/e.ini")
+f.show()
+f.verbinden()
+f.bildfeld.vorgaben["Dunkle Stellen"].click()
+def weiter():
+    if not f.bild_da:
+        return QTimer.singleShot(50, weiter)
+    f.aufnahme_umschalten()
+    f.foto()
+    f.zeige_galerie()
+    QTimer.singleShot(300, f.close)
+weiter()
+sys.exit(app.exec())
+"""
+        with tempfile.TemporaryDirectory() as ordner:
+            lauf = subprocess.run([sys.executable, "-c", ablauf, ordner], capture_output=True, text=True, timeout=60,
+                                  cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            self.assertEqual((lauf.returncode, lauf.stderr.count("terminate")), (0, 0), lauf.stderr)
+            videos = [n for n in os.listdir(ordner) if n.endswith(".mp4")]
+            self.assertEqual(len(videos), 1)
+            self.assertIsNotNone(aufnahme.video_vorschau(os.path.join(ordner, videos[0]))[0])
+
+
+class GriffTest(Basis):
+    def test_tasten_und_pause_bei_diagnose(self):
+        ablauf = []
+
+        class FalscherGriff:
+            def __init__(self, on_taste, **_):
+                self.on_taste = on_taste
+                ablauf.append(self)
+
+            def start(self):
+                ablauf.append("an")
+
+            def stop(self):
+                ablauf.append("aus")
+
+        class RohKamera(Testkamera):
+            def _lauf(self, stopp, status, bild):
+                super()._lauf(stopp, lambda art, _: status(art, f"Verbunden: {app_modul.RohTcp.titel}, 640x480"), bild)
+        with mock.patch.object(app_modul, "Griff", FalscherGriff), \
+                mock.patch.object(app_modul.kamera_modul, "Kamera", RohKamera):
+            f = self.fenster()
+            f.verbinden()
+            self.warte(lambda: f.bild_da and "an" in ablauf)
+            threading.Thread(target=ablauf[0].on_taste, args=("foto",)).start()
+            self.warte(lambda: f.kurz_text == "Foto gespeichert")
+            ablauf[0].on_taste("video")
+            self.warte(lambda: f.aufnahme)
+            ablauf[0].on_taste("video")
+            self.warte(lambda: not f.aufnahme and not f.aufnahmen_offen)
+
+            class Diagnose:
+                def __init__(self, *_):
+                    ablauf.append("Diagnose")
+                    self.faden = threading.Thread(target=lambda: None)
+                    self.faden.start()
+
+                def exec(self):
+                    pass
+
+                def deleteLater(self):
+                    pass
+            with mock.patch("endoskop.diagnosefenster.DiagnoseFenster", Diagnose):
+                f.diagnose()
+                self.warte(lambda: ablauf[-1] == "an" and ablauf.count("an") == 2)
+            self.assertEqual([a for a in ablauf if isinstance(a, str)], ["an", "aus", "Diagnose", "an"])
+            f.trennen()
+            self.warte(lambda: f.zustand == "getrennt")
+            self.assertEqual(ablauf[-1], "aus")
+
+
+class SpielerTest(Basis):
+    def setUp(self):
+        super().setUp()
+        self.pfad = os.path.join(self.ordner, "Zähler.mp4")
+        # Bild n hat die Helligkeit 2n, so verrät jedes Bild seine Nummer.
+        roh = b"".join(bytes([2 * n]) * (160 * 120 * 3) for n in range(90))
+        subprocess.run([aufnahme.ffmpeg_pfad(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "160x120",
+                        "-framerate", "30", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", self.pfad],
+                       input=roh, check=True, creationflags=aufnahme.OHNE_FENSTER)
+        self.spieler, self.bilder, self.enden = Spieler(None), [], []
+        self.addCleanup(self.spieler.entladen)
+        self.spieler.bild.connect(lambda bild, zeit: self.bilder.append((bild.pixelColor(80, 60).red() / 2, zeit)))
+        self.spieler.am_ende.connect(lambda: self.enden.append(True))
+        self.spieler.lade(self.pfad)
+        self.warte(lambda: self.bilder)
+
+    def test_spruenge_in_der_pause_sind_bildgenau(self):
+        self.assertAlmostEqual(self.spieler.dauer, 3, places=3)
+        for nummer in (60, 59, 61, 3, 89, 0, 31, 30, 88):
+            anzahl = len(self.bilder)
+            self.spieler.springe(nummer / 30)
+            self.warte(lambda: len(self.bilder) > anzahl)
+            gezeigt, zeit = self.bilder[-1]
+            self.assertAlmostEqual(gezeigt, nummer, delta=0.8)
+            self.assertAlmostEqual(zeit, nummer / 30, places=4)
+        self.assertFalse(self.spieler.laeuft)
+
+    def test_abspielen_ende_und_von_vorn(self):
+        beginn = time.monotonic()
+        self.spieler.start()
+        self.warte(lambda: self.enden)
+        self.assertGreater(time.monotonic() - beginn, 2.8)      # nicht schneller als das Video
+        self.assertFalse(self.spieler.laeuft)
+        self.assertAlmostEqual(self.bilder[-1][1], 89 / 30, places=3)
+        zeiten = [zeit for _, zeit in self.bilder]
+        self.assertEqual(zeiten, sorted(zeiten))
+        self.spieler.start()
+        self.warte(lambda: self.bilder[-1][1] < 0.5)
+        self.spieler.pause()
+
+    def test_entladen_gibt_die_datei_sofort_frei(self):
+        self.spieler.start()
+        self.spieler.entladen()
+        self.assertFalse(any(faden.name == "spieler" for faden in threading.enumerate()))
+        os.rename(self.pfad, self.pfad + ".weg")      # ginge unter Windows sonst nicht
+
+
 class GalerieTest(Basis):
+    @classmethod
+    def vorlage(cls):
+        """Festes Video, 36 Bilder in 1,2 s, unabhängig vom Tempo des Rechners."""
+        if not hasattr(cls, "_vorlage"):
+            ordner = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+            cls.addClassCleanup(ordner.cleanup)
+            pfad = os.path.join(ordner.name, "v.mp4")
+            roh = b"".join(Image.new("RGB", (320, 240), (6 * n, 80, 80)).tobytes() for n in range(36))
+            subprocess.run([aufnahme.ffmpeg_pfad(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+                            "320x240", "-framerate", "30", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                            pfad], input=roh, check=True, creationflags=aufnahme.OHNE_FENSTER)
+            cls._vorlage = pfad
+        return cls._vorlage
+
     def setUp(self):
         super().setUp()
         self.bild("Endoskop_2026-12-30_09-05-00.jpg", 100)
         os.makedirs(self.videos)
-        lauf = aufnahme.Aufnahme(self.videos)
-        for ton in range(12):
-            puffer = io.BytesIO()
-            Image.new("RGB", (320, 240), (20 * ton, 80, 80)).save(puffer, "JPEG")
-            lauf.bild(puffer.getvalue())
-            time.sleep(0.1)
-        lauf.stopp()
-        lauf.warten()
         self.video = os.path.join(self.videos, "Endoskop_2026-12-31_13-16-00.mp4")
-        os.rename(lauf.pfad, self.video)
+        shutil.copyfile(self.vorlage(), self.video)
         os.utime(self.video, (200, 200))
         self.bild("Endoskop_2026-12-31_14-00-00.jpg", 300)
         self.f = self.fenster(test=True)
@@ -344,7 +601,7 @@ class GalerieTest(Basis):
                          ["31.12.2026, 14:00", "31.12.2026, 13:16", "30.12.2026, 09:05"])
         self.assertEqual([raster.item(z).data(galerie.VIDEO) for z in range(3)], [False, True, False])
         self.warte(lambda: raster.item(1).data(galerie.DAUER) is not None)
-        self.assertAlmostEqual(raster.item(1).data(galerie.DAUER), 1.2, delta=0.2)
+        self.assertAlmostEqual(raster.item(1).data(galerie.DAUER), 1.2, delta=0.05)
         self.g.filtern("video")
         self.assertEqual(self.g.dateien, [self.video])
         self.g.filtern("foto")
@@ -358,17 +615,17 @@ class GalerieTest(Basis):
         self.warte(lambda: betrachter.leiste.maximum() > 1000)
         self.assertTrue(betrachter.leiste.isVisible())
         QTest.keyClick(self.f, Qt.Key.Key_Space)
-        self.warte(lambda: betrachter.player.playbackState() == betrachter.player.PlaybackState.PausedState)
+        self.warte(lambda: not betrachter.player.laeuft)
         vorher = betrachter.bilder_gezeigt
         QTest.mouseClick(betrachter.leiste, Qt.MouseButton.LeftButton,
                          pos=betrachter.leiste.rect().center())
-        self.warte(lambda: abs(betrachter.player.position() - 600) < 120 and betrachter.bilder_gezeigt > vorher)
+        self.warte(lambda: abs(betrachter.player.stelle - 0.6) < 0.04 and betrachter.bilder_gezeigt > vorher)
         QTest.keyClick(self.f, Qt.Key.Key_Space)      # bis zum Ende, danach wieder springen
-        self.warte(lambda: betrachter.player.playbackState() == betrachter.player.PlaybackState.StoppedState)
+        self.warte(lambda: not betrachter.player.laeuft)
         vorher = betrachter.bilder_gezeigt
         QTest.mouseClick(betrachter.leiste, Qt.MouseButton.LeftButton,
                          pos=betrachter.leiste.rect().center())
-        self.warte(lambda: betrachter.bilder_gezeigt > vorher and abs(betrachter.player.position() - 600) < 120)
+        self.warte(lambda: betrachter.bilder_gezeigt > vorher and abs(betrachter.player.stelle - 0.6) < 0.04)
         QTest.keyClick(self.f, Qt.Key.Key_Right)
         self.assertEqual(betrachter.position, 2)
         self.assertFalse(betrachter.leiste.isVisible())
@@ -387,21 +644,121 @@ class GalerieTest(Basis):
         self.g.raster.setCurrentRow(1)
         self.g.oeffne_auswahl()
 
+        versuche = []
+
         class Datei:
             def __init__(self, pfad):
                 self.pfad = pfad
 
             def moveToTrash(self):
-                os.unlink(self.pfad)
+                versuche.append(self.pfad)
+                if len(versuche) < 3:
+                    return False
+                try:
+                    os.unlink(self.pfad)
+                except PermissionError:
+                    versuche.pop()
+                    return False
                 return True
         with mock.patch.object(galerie, "QFile", Datei):
             self.antworten = [-1, 0]
             self.g.betrachter.loeschen()
             self.assertTrue(os.path.exists(self.video))
             self.g.betrachter.loeschen()
+            self.warte(lambda: not self.g.im_betrachter)
+        self.assertEqual(versuche, [self.video] * 3)   # zweimal gesperrt wie unter Windows, dann frei
         self.assertFalse(os.path.exists(self.video))
         self.assertEqual(self.g.raster.count(), 2)
         self.assertFalse(self.g.im_betrachter)
+
+    def oeffne_werkbank(self):
+        self.g.raster.setCurrentRow(1)
+        self.g.oeffne_auswahl()
+        self.g.betrachter.k_bearbeiten.click()
+        bank = self.g.werkbank
+        self.warte(lambda: bank.roh is not None and bank.streifen.dauer > 1 and len(bank.streifen.bilder) == 14)
+        return bank
+
+    def test_video_kuerzen(self):
+        bank = self.oeffne_werkbank()
+        streifen = bank.streifen
+        self.assertFalse(bank.k_speichern.isEnabled())
+        # Griff am Anfang bis zur Mitte ziehen
+        links = Qt.MouseButton.LeftButton
+        QTest.mousePress(streifen, links, pos=QPoint(12, 38))
+        QTest.mouseMove(streifen, QPoint(streifen.width() // 2 - 12, 38))
+        QTest.mouseRelease(streifen, links, pos=QPoint(streifen.width() // 2 - 12, 38))
+        self.assertAlmostEqual(streifen.anfang, streifen.dauer / 2, delta=0.05)
+        self.warte(lambda: abs(streifen.stelle - streifen.anfang) < 0.05)    # Vorschau folgt
+        vorher = streifen.anfang
+        QTest.keyClick(self.f, Qt.Key.Key_Right)
+        self.assertAlmostEqual(streifen.anfang - vorher, 1 / 30, delta=0.002)
+        bank.umschalten()              # spielt nur den Rest und bleibt dann vorn stehen
+        self.warte(lambda: bank.player.laeuft)
+        self.warte(lambda: not bank.player.laeuft)
+        self.warte(lambda: abs(streifen.stelle - streifen.anfang) < 0.05)
+        rest = streifen.ende - streifen.anfang
+        with open(self.video, "rb") as datei:
+            inhalt = datei.read()
+        bank.farbe.schwarzweiss.setChecked(True)
+        bank.k_speichern.click()
+        self.warte(lambda: self.g.im_betrachter)
+        neu = self.g.betrachter.pfad
+        self.assertTrue(neu.endswith("Endoskop_2026-12-31_13-16-00_bearbeitet.mp4"))
+        self.assertIn("Bearbeitet", self.g.betrachter.titel.text())
+        bild, dauer = aufnahme.video_vorschau(neu)
+        self.assertAlmostEqual(dauer, rest, delta=0.05)
+        rot, gruen, blau = bild.getpixel((50, 50))
+        self.assertLess(max(rot, gruen, blau) - min(rot, gruen, blau), 4)
+        with open(self.video, "rb") as datei:
+            self.assertEqual(datei.read(), inhalt)
+        self.g.zeige_liste()
+        self.assertEqual(self.g.raster.item(0).data(galerie.KENNUNG), "Bearbeitet")
+
+    def test_anfang_und_ende_hier_und_zuruecksetzen(self):
+        bank = self.oeffne_werkbank()
+        bank.streifen.gesprungen.emit(0.4)
+        self.warte(lambda: abs(bank.streifen.stelle - 0.4) < 0.04)
+        bank.k_anfang.click()
+        bank.streifen.gesprungen.emit(0.8)
+        self.warte(lambda: abs(bank.streifen.stelle - 0.8) < 0.04)
+        bank.k_ende.click()
+        self.assertAlmostEqual(bank.streifen.ende - bank.streifen.anfang, 0.43, delta=0.06)
+        self.assertIn("Bleibt: 00:00,4", bank.laenge.text())
+        bank.k_neutral.click()
+        self.assertFalse(bank.geaendert)
+
+    def test_ruhige_stelle_ist_nur_ein_vorschlag(self):
+        bank = self.oeffne_werkbank()
+        with mock.patch.object(bank_modul.bearbeitung, "ruhiger_teil", lambda *_: (0.3, 0.9)):
+            bank.k_ruhig.click()
+            self.warte(lambda: bank.suche is None)
+        self.assertEqual((bank.streifen.anfang, bank.streifen.ende), (0.3, 0.9))
+        with mock.patch.object(bank_modul.bearbeitung, "ruhiger_teil", lambda *_: None):
+            bank.k_ruhig.click()
+            self.warte(lambda: bank.suche is None)
+        self.assertEqual((bank.streifen.anfang, bank.streifen.ende), (0.3, 0.9))
+        self.assertIn("Keine Stelle", bank.laenge.text())
+
+    def test_speichern_abbrechen(self):
+        bank = self.oeffne_werkbank()
+        bank.farbe.regler["helligkeit"].setze(80)
+
+        def langsam(_quelle, _ziel, _werte, fortschritt, abbruch, **_):
+            fortschritt(0.5)
+            abbruch.wait(10)
+            os.unlink(_ziel)
+            raise bank_modul.bearbeitung.Abgebrochen()
+        with mock.patch.object(bank_modul.bearbeitung, "video_bearbeiten", langsam):
+            bank.k_speichern.click()
+            self.warte(lambda: bank.balken.value() == 50)
+            QTest.keyClick(self.f, Qt.Key.Key_Escape)
+            self.assertTrue(self.g.in_werkbank)
+            bank.k_abbrechen.click()
+            self.warte(lambda: bank.abbruch is None)
+        self.assertEqual(self.dialoge, [])
+        self.assertTrue(bank.k_speichern.isVisible())
+        self.assertEqual(len(os.listdir(self.videos)), 1)
 
 
 if __name__ == "__main__":

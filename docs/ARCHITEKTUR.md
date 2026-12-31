@@ -18,6 +18,7 @@ Ist die Kamera schon erreichbar (TCP 192.168.31.1:8080), wird das WLAN nicht ang
 - `endoskop/protokolle.py`: Kamerafamilien, reine Parser/Assembler getrennt von den Sockets
 - `endoskop/kamera.py`: Thread, Erkennung, Verbindungsüberwachung
 - `endoskop/wlan.py`: WLAN je Betriebssystem
+- `endoskop/griff.py`: Tasten am Griff, Akku, Modell (UDP 20000)
 - `endoskop/diagnose.py`: `python3 -m endoskop.diagnose`, Textbericht für unbekannte Kameras
 - `endoskop/aufnahme.py`: Fotos und Videos
 - `endoskop/app.py`, `endoskop/__main__.py`: Qt-Oberfläche
@@ -60,3 +61,17 @@ def aufraeumen()                              # Programmstart: Reste nach einem 
 def signalstaerke(interface=None) -> int | None  # 0..100 des verbundenen WLANs, None = unbekannt; löst keine Suche aus
 ```
 Fremde WLAN-Profile werden nie verändert, nur das eigene Kameraprofil.
+
+## Tasten am Griff
+Nur bei der Familie Roh-JPEG, nach dem Status "verbunden" starten. Gesendet wird ausschließlich die Informationsabfrage
+`JHCMD 20 00`; andere Befehle können die Kamera verstellen und sind verboten.
+```python
+# griff.py
+class Griff:                                  # Rückrufe laufen im eigenen Thread
+    def __init__(self, on_taste, on_akku=None, on_modell=None, ip="192.168.31.1", interface=None): ...
+        # on_taste("foto" | "video")          einmal je Druck, auch wenn die Taste gehalten wird
+        # on_akku(art, wert)                  art "stufe" (0..15) oder "wert" (0..255), Skala unbekannt
+        # on_modell(name)                     z. B. "YPC130A"
+    def start(self): ...                      # Port 20000 belegt: still, neuer Versuch alle 5 s
+    def stop(self): ...
+```

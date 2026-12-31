@@ -3,16 +3,18 @@ import os
 import sys
 from functools import lru_cache
 
-from PySide6.QtCore import QByteArray, QRectF, QSizeF, Qt
+from PySide6.QtCore import QByteArray, QRectF, QSize, QSizeF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 
 from . import NAME
 
-TIEF, PETROL, HELL = "#10313A", "#1A4752", "#2B6270"
-KREIDE, LICHT, ROT = "#EDF4F2", "#FFD166", "#E5484D"
-MATT = "#A9C0C2"            # Kreide auf Petrol, gedämpft für Nebentexte
+TIEF, FLAECHE, LINIE = "#16260D", "#24401A", "#3F6B2A"        # Bambus tief, dunkel, mittel
+BAMBUS, BAMBUS_AUF, BAMBUS_AB = "#8FC13A", "#9DCC4A", "#7CAB2E"
+KREIDE, LICHT = "#F3F7EA", "#FFD166"
+ROT, ROT_FLAECHE = "#E5484D", "#C9343A"     # auf dem dunkleren Rot bleibt helle Schrift lesbar
+MATT, GESPERRT = "#D3E0C2", "#93AA7F"       # Nebentexte, gesperrte Knöpfe
 
 DATEN = os.path.join(getattr(sys, "_MEIPASS",
                              os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
@@ -21,53 +23,64 @@ QSS = f"""
 QWidget {{ background: {TIEF}; color: {KREIDE}; }}
 QLabel, QCheckBox {{ background: transparent; }}
 QLabel[art="titel"] {{ font-size: 28px; font-weight: 600; }}
+QLabel[art="marke"] {{ font-size: 38px; font-weight: 600; }}
 QLabel[art="untertitel"] {{ font-size: 21px; font-weight: 600; }}
 QLabel[art="matt"] {{ color: {MATT}; }}
 QLabel[art="lauftext"] {{ font-size: 18px; }}
-QWidget#schiene, QFrame#karte {{ background: {PETROL}; }}
+QWidget#durchsichtig {{ background: transparent; }}
+QWidget#schiene, QWidget#feld, QFrame#karte {{ background: {FLAECHE}; }}
 QFrame#karte {{ border-radius: 12px; }}
-QPushButton {{ background: {PETROL}; border: 2px solid transparent; border-radius: 10px;
+QPushButton {{ background: {FLAECHE}; border: 2px solid transparent; border-radius: 10px;
     padding: 0 16px; min-height: 44px; font-size: 16px; font-weight: 500; }}
-QPushButton:hover {{ background: {HELL}; }}
+QPushButton:hover {{ background: {LINIE}; }}
 QPushButton:pressed {{ background: {TIEF}; }}
 QPushButton:focus {{ border-color: {KREIDE}; }}
-QPushButton:disabled {{ color: #6F9198; background: {PETROL}; }}
+QPushButton:disabled {{ color: {GESPERRT}; background: {FLAECHE}; }}
 QPushButton[art="schiene"] {{ text-align: left; padding-left: 8px; padding-right: 4px; }}
-QPushButton[art="umriss"] {{ background: transparent; border-color: {HELL}; }}
-QPushButton[art="umriss"]:hover {{ background: {HELL}; }}
+QPushButton[art="umriss"] {{ background: transparent; border-color: {LINIE}; }}
+QPushButton[art="umriss"]:hover {{ background: {LINIE}; }}
 QPushButton[art="umriss"]:focus {{ border-color: {KREIDE}; }}
-QPushButton[art="haupt"] {{ background: {LICHT}; color: {TIEF}; font-weight: 600; }}
-QPushButton[art="haupt"]:hover {{ background: #FFDC8A; }}
-QPushButton[art="haupt"]:disabled {{ background: {HELL}; color: {MATT}; }}
-QPushButton[art="rot"] {{ background: {ROT}; font-weight: 600; }}
-QPushButton[art="rot"]:hover {{ background: #EC6468; }}
+QPushButton[art="haupt"] {{ background: {BAMBUS}; color: {TIEF}; font-weight: 600; }}
+QPushButton[art="haupt"]:hover {{ background: {BAMBUS_AUF}; }}
+QPushButton[art="haupt"]:pressed {{ background: {BAMBUS_AB}; }}
+QPushButton[art="haupt"]:disabled {{ background: {LINIE}; color: {MATT}; }}
+QPushButton[art="rot"] {{ background: {ROT_FLAECHE}; font-weight: 600; }}
+QPushButton[art="rot"]:hover {{ background: #D8464B; }}
 QPushButton[art="filter"] {{ background: transparent; }}
-QPushButton[art="filter"]:hover {{ background: {PETROL}; }}
-QPushButton[art="filter"]:checked {{ background: {HELL}; font-weight: 600; }}
+QPushButton[art="filter"]:hover {{ background: {FLAECHE}; }}
+QPushButton[art="filter"]:checked {{ background: {LINIE}; font-weight: 600; }}
 QPushButton[art="filter"]:focus, QPushButton[art="haupt"]:focus, QPushButton[art="rot"]:focus {{ border-color: {KREIDE}; }}
-QLineEdit, QPlainTextEdit {{ background: {PETROL}; border: 2px solid {HELL}; border-radius: 8px;
-    padding: 6px 10px; selection-background-color: {LICHT}; selection-color: {TIEF}; }}
+QPushButton[art="vorgabe"] {{ background: {TIEF}; padding: 0 6px; min-height: 56px; }}
+QPushButton[art="vorgabe"]:hover {{ background: {LINIE}; }}
+QPushButton[art="vorgabe"]:checked {{ background: {LINIE}; border-color: {BAMBUS}; font-weight: 600; }}
+QPushButton[art="vorgabe"]:focus {{ border-color: {KREIDE}; }}
+QPushButton[art="schiene"]:checked {{ background: {LINIE}; }}
+QLineEdit, QPlainTextEdit {{ background: {FLAECHE}; border: 2px solid {LINIE}; border-radius: 8px;
+    padding: 6px 10px; selection-background-color: {BAMBUS}; selection-color: {TIEF}; }}
 QLineEdit {{ min-height: 32px; font-size: 16px; }}
 QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {KREIDE}; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QListWidget#netze, QListWidget#themen {{ font-size: 16px; }}
-QListWidget#netze {{ background: {PETROL}; border-radius: 8px; padding: 4px; }}
+QListWidget#netze {{ background: {FLAECHE}; border-radius: 8px; padding: 4px; }}
 QListWidget#netze::item, QListWidget#themen::item {{ min-height: 44px; padding-left: 12px; border-radius: 8px;
     border: 2px solid transparent; }}
-QListWidget#netze::item:hover, QListWidget#themen::item:hover {{ background: {PETROL}; }}
-QListWidget#netze::item:selected, QListWidget#themen::item:selected {{ background: {HELL}; color: {KREIDE}; }}
+QListWidget#netze::item:hover, QListWidget#themen::item:hover {{ background: {FLAECHE}; }}
+QListWidget#netze::item:selected, QListWidget#themen::item:selected {{ background: {LINIE}; color: {KREIDE}; }}
 QListWidget#themen:focus::item:selected {{ border-color: {KREIDE}; }}
-QMenu {{ background: {PETROL}; border: 1px solid {HELL}; padding: 6px; font-size: 16px; }}
+QMenu {{ background: {FLAECHE}; border: 1px solid {LINIE}; padding: 6px; font-size: 16px; }}
 QMenu::item {{ padding: 11px 22px; border-radius: 6px; }}
-QMenu::item:selected {{ background: {HELL}; }}
+QMenu::item:selected {{ background: {LINIE}; }}
 QCheckBox {{ font-size: 16px; spacing: 10px; min-height: 36px; }}
 QCheckBox::indicator {{ width: 20px; height: 20px; border: 2px solid {MATT}; border-radius: 5px; background: {TIEF}; }}
-QCheckBox::indicator:checked {{ background: {KREIDE}; border: 6px solid {HELL}; width: 12px; height: 12px; }}
+QCheckBox::indicator:checked {{ background: {KREIDE}; border: 6px solid {LINIE}; width: 12px; height: 12px; }}
 QCheckBox:focus {{ color: white; text-decoration: underline; }}
-QToolTip {{ background: {PETROL}; color: {KREIDE}; border: 1px solid {HELL}; padding: 6px; }}
+QProgressBar {{ background: {FLAECHE}; border: none; border-radius: 10px; min-height: 48px; text-align: center;
+    font-size: 16px; font-weight: 600; }}
+QProgressBar::chunk {{ background: {LINIE}; border-radius: 10px; }}
+QToolTip {{ background: {FLAECHE}; color: {KREIDE}; border: 1px solid {LINIE}; padding: 6px; }}
 QScrollArea {{ border: none; background: transparent; }}
 QScrollBar:vertical {{ background: transparent; width: 14px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: {HELL}; border-radius: 5px; min-height: 48px; }}
+QScrollBar::handle:vertical {{ background: {LINIE}; border-radius: 5px; min-height: 48px; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ height: 0; background: none; }}
 """
 
@@ -136,11 +149,37 @@ def figur(name, pixel):
             maler = QPainter(bild)
             maler.setRenderHint(QPainter.RenderHint.Antialiasing)
             maler.scale(faktor, faktor)
-            male_figur(maler, name, QRectF(0, 0, pixel, pixel), KREIDE if aktiv else "#6F9198", aktiv)
+            male_figur(maler, name, QRectF(0, 0, pixel, pixel), KREIDE if aktiv else GESPERRT, aktiv)
             maler.end()
             bild.setDevicePixelRatio(faktor)
             ergebnis.addPixmap(bild, modus)
     return ergebnis
+
+
+MARKE = "marke/logo-dunkel.svg"
+
+
+def marke_da():
+    return os.path.exists(os.path.join(DATEN, MARKE))
+
+
+def male_marke(maler, ziel):
+    _zeichner(MARKE, "#fff").render(maler, QRectF(ziel))
+
+
+def marke_verhaeltnis():
+    groesse = _zeichner(MARKE, "#fff").viewBoxF()
+    return groesse.width() / groesse.height()
+
+
+def fenstersymbol():
+    """Kleine Größen haben eine eigene, vereinfachte Zeichnung."""
+    ergebnis = QIcon()
+    for pixel in (16, 24, 32, 48, 64, 128, 256, 512):
+        datei = os.path.join(DATEN, "marke", f"icon-{pixel}.png")
+        if os.path.exists(datei):
+            ergebnis.addFile(datei, QSize(pixel, pixel))
+    return ergebnis if not ergebnis.isNull() else QIcon(os.path.join(DATEN, "endoskop.png"))
 
 
 def male_logo(maler, ziel):
@@ -155,7 +194,7 @@ def logo_verhaeltnis():
 @lru_cache(maxsize=None)
 def symbol(name, farbe=KREIDE):
     ergebnis = QIcon()
-    for modus, ton in ((QIcon.Mode.Normal, farbe), (QIcon.Mode.Disabled, "#6F9198")):
+    for modus, ton in ((QIcon.Mode.Normal, farbe), (QIcon.Mode.Disabled, GESPERRT)):
         for pixel in (24, 48, 72):
             bild = QPixmap(pixel, pixel)
             bild.fill(Qt.GlobalColor.transparent)
@@ -175,12 +214,10 @@ def schrift(pixel, fett=False):
 
 def programm():
     """QApplication mit Aussehen, Schrift und Symbol."""
-    # Endoskopvideos sind klein; Hardware-Dekoder machen je nach Treiber nur Ärger.
-    os.environ.setdefault("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", ",")
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("endoskop")
     app.setApplicationDisplayName(NAME)
-    app.setDesktopFileName("endoskop")
+    app.setDesktopFileName("guck-o-mat")
     app.setStyle("Fusion")
     for schnitt in ("Regular", "Medium", "SemiBold"):
         QFontDatabase.addApplicationFont(os.path.join(DATEN, "schrift", f"Barlow-{schnitt}.ttf"))
@@ -189,12 +226,12 @@ def programm():
     app.setFont(grund)
     farben = QPalette()
     rolle = QPalette.ColorRole
-    for ziel, farbe in ((rolle.Window, TIEF), (rolle.Base, PETROL), (rolle.Button, PETROL),
+    for ziel, farbe in ((rolle.Window, TIEF), (rolle.Base, FLAECHE), (rolle.Button, FLAECHE),
                         (rolle.WindowText, KREIDE), (rolle.Text, KREIDE), (rolle.ButtonText, KREIDE),
-                        (rolle.Highlight, HELL), (rolle.HighlightedText, KREIDE), (rolle.Link, KREIDE),
+                        (rolle.Highlight, LINIE), (rolle.HighlightedText, KREIDE), (rolle.Link, KREIDE),
                         (rolle.PlaceholderText, MATT)):
         farben.setColor(ziel, QColor(farbe))
     app.setPalette(farben)
     app.setStyleSheet(QSS)
-    app.setWindowIcon(QIcon(os.path.join(DATEN, "endoskop.png")))
+    app.setWindowIcon(fenstersymbol())
     return app

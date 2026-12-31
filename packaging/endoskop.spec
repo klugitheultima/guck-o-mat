@@ -9,6 +9,7 @@ from PyInstaller.utils.hooks import collect_submodules
 WURZEL = Path(SPECPATH).parent
 VORBEREITET = Path(os.environ["ENDOSKOP_VORBEREITET"])  # Icons, Lizenzen, Versionsinfo
 VERSION = os.environ["ENDOSKOP_VERSION"]
+NAME = os.environ["ENDOSKOP_NAME"]
 LINUX = sys.platform.startswith("linux")
 MAC = sys.platform == "darwin"
 
@@ -20,11 +21,11 @@ UNGENUTZT = [
         "QtWebEngineCore", "QtWebEngineWidgets", "QtWebEngineQuick", "QtWebChannel", "QtWebSockets",
         "QtPdf", "QtPdfWidgets", "QtCharts", "QtDataVisualization", "QtGraphs", "QtSql", "QtTest",
         "QtDesigner", "QtHelp", "QtUiTools", "QtXml", "QtBluetooth", "QtNfc", "QtSensors",
-        "QtSerialPort", "QtSerialBus", "QtPositioning", "QtLocation", "QtScxml", "QtStateMachine",
+        "QtSerialPort", "QtSerialBus", "QtNetwork", "QtMultimedia", "QtMultimediaWidgets", "QtPositioning", "QtLocation", "QtScxml", "QtStateMachine",
         "QtRemoteObjects", "QtSpatialAudio", "QtTextToSpeech", "QtHttpServer", "QtConcurrent",
         "Qt3DCore", "Qt3DRender", "Qt3DInput", "Qt3DLogic", "Qt3DAnimation", "Qt3DExtras",
     )
-] + ["tkinter", "PIL.ImageTk", "PIL.ImageQt", "numpy", "setuptools", "pip"]
+] + ["tkinter", "PIL.ImageTk", "PIL.ImageQt", "setuptools", "pip"]
 
 a = Analysis(
     [str(WURZEL / "packaging" / "start.py")],
@@ -43,12 +44,9 @@ WEG = re.compile(
     r"(plugins/(platforminputcontexts/.*virtualkeyboard|platformthemes/.*gtk3|egldeviceintegrations/"
     r"|platforms/.*(eglfs|linuxfb|minimal|vnc|vkkhr|direct2d)|generic/|sqldrivers/|qmltooling/|networkinformation/|tls/"
     r"|wayland-graphics-integration-server/|imageformats/.*(pdf|tga|wbmp|icns|tiff))"
-    r"|/qml/|Qt6?(VirtualKeyboard|Pdf|Labs|EglFS|WaylandCompositor|WaylandEglCompositor|WebEngine|3D"
-    r"|Charts|Graphs|DataVisualization|MultimediaQuick|Quick3D|QuickControls|QuickTemplates)"
-    r"|opengl32sw)"
+    r"|/qml/|Qt6?(Qml|Quick|VirtualKeyboard|Pdf|Labs|EglFS|WaylandCompositor|WaylandEglCompositor)"
+    r"|opengl32sw|cv2/data/.*\.xml)"
 )
-# Nur unter Linux ist das FFmpeg-Plugin von QtMultimedia gegen Qml und Quick gelinkt.
-QML = re.compile(r"/(lib)?Qt6?(Qml|Quick)")
 # Müssen vom Zielsystem kommen, sonst passen sie nicht zu dessen glibc, Grafiktreiber oder
 # Schriftkonfiguration (Auswahl aus der excludelist des AppImage-Projekts).
 VOM_SYSTEM = re.compile(
@@ -59,8 +57,6 @@ UEBERSETZUNG = re.compile(r"/translations/(?!qt(base)?_(de|en)\.qm)")
 def behalten(eintrag):
     ziel = "/" + eintrag[0].replace("\\", "/")
     if LINUX and VOM_SYSTEM.match(eintrag[0]):
-        return False
-    if not LINUX and QML.search(ziel):
         return False
     return not (WEG.search(ziel) or UEBERSETZUNG.search(ziel))
 
@@ -108,25 +104,25 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="Endoskop",
+    name=NAME,
     console=False,
     upx=False,
     icon=None if LINUX else str(icon),
     version=str(VORBEREITET / "version.txt") if sys.platform == "win32" else None,
 )
-coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="Endoskop")
+coll = COLLECT(exe, a.binaries, a.datas, upx=False, name=NAME)
 
 if MAC:
     BUNDLE(
         coll,
-        name="Endoskop.app",
+        name=f"{NAME}.app",
         icon=str(icon),
-        bundle_identifier="io.github.freies-endoskop",
+        bundle_identifier="io.github.klugitheultima.guck-o-mat",
         version=VERSION,
         info_plist={
-            "CFBundleDisplayName": "Endoskop",
+            "CFBundleDisplayName": NAME,
             "CFBundleDevelopmentRegion": "de",
-            "LSMinimumSystemVersion": "14.0",
+            "LSMinimumSystemVersion": "15.0",
             "NSHighResolutionCapable": True,
             "NSLocalNetworkUsageDescription":
                 "Das Programm empfängt das Kamerabild des Endoskops über das lokale WLAN.",

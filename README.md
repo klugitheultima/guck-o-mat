@@ -1,6 +1,8 @@
-# Endoskop
+# Guck-O-Mat
 
-Einfaches Programm für WLAN-Endoskope am Computer, entwickelt für das KS Tools 550.7560.
+![Guck-O-Mat: Guckt überall rein, weniger App, mehr Durchblick](data/marke/readme.png)
+
+Endoskop am Computer, ganz ohne App. Entwickelt für das KS Tools 550.7560.
 Livebild, Fotos und Videos ohne Handy-App. Keine Werbung, keine Telemetrie, kein Internetzugriff.
 
 *[English summary below](#english)*
@@ -9,8 +11,11 @@ Livebild, Fotos und Videos ohne Handy-App. Keine Werbung, keine Telemetrie, kein
 
 - Mit dem WLAN des Endoskops verbinden und danach das vorherige WLAN wiederherstellen
 - Großes Livebild, drehen, spiegeln, Vollbild
-- Fotos im Original der Kamera, Videos als MP4 (H.264)
+- Bild verbessern: Vorgaben für dunkle Stellen und Schärfe, Feineinstellung, Zoom mit dem Mausrad
+- Fotos im Original der Kamera, dazu auf Wunsch ein „Bestes Foto“ aus mehreren Bildern
+- Videos als MP4 (H.264), immer mit dem unveränderten Kamerabild
 - Galerie mit Vorschau, Videos laufen direkt im Programm, Löschen über den Papierkorb
+- Videos kürzen, aufhellen, in Schwarz-Weiß umwandeln und glätten, das Original bleibt erhalten
 - Anzeige der WLAN-Stärke und Hinweis, wenn das Bild stockt
 - Hilfe im Programm (F1), auch zu WLAN und Internet
 
@@ -25,7 +30,7 @@ Fertige Pakete stehen auf der Seite **Releases** dieses Projekts. Sie bringen al
 | Windows | Installer oder ZIP | **noch nicht auf echter Hardware getestet** |
 | macOS | App | **noch nicht auf echter Hardware getestet** |
 
-Unter macOS wird das WLAN des Endoskops von Hand in den Systemeinstellungen ausgewählt.
+macOS ab Version 15. Unter macOS wird das WLAN des Endoskops von Hand in den Systemeinstellungen ausgewählt.
 
 ### Aus dem Quelltext starten
 
@@ -78,7 +83,7 @@ Weitere Startoptionen:
 Computer mit dem WLAN der Kamera verbinden und das Programm mit `--diagnose` starten, zum Beispiel:
 
 ```sh
-freies-endoskop --diagnose          # .deb
+guck-o-mat --diagnose          # .deb
 python3 -m endoskop --diagnose      # Quelltext
 ```
 
@@ -98,7 +103,8 @@ Diese Projekte haben die Protokolle solcher Kameras dokumentiert:
 
 ## Rechtliches
 
-[MIT-Lizenz](LICENSE). Das Schriimo-Logo (`data/schriimo.svg`) ist davon ausgenommen und darf ohne Erlaubnis
+[MIT-Lizenz](LICENSE). Das Schriimo-Logo (`data/schriimo.svg`) und das Guck-O-Mat-Logo
+(`data/marke/`) sind davon ausgenommen und dürfen ohne Erlaubnis
 nicht für andere Projekte verwendet werden. Die Schrift Barlow steht unter der [SIL Open Font License](data/schrift/OFL.txt).
 
 Dieses Projekt steht in keiner Verbindung zu KS Tools oder inskam.
@@ -110,11 +116,11 @@ Simple desktop viewer for WiFi endoscopes, built for the KS Tools 550.7560: live
 MP4 recording and a gallery with built-in video player. The user interface is in German. No ads, no telemetry.
 
 - **Download:** `.deb`, AppImage, Windows installer/ZIP and macOS app on the Releases page.
-  Windows and macOS have **not been tested on real hardware yet**. On macOS, join the camera WiFi manually.
+  Windows and macOS have **not been tested on real hardware yet**. On macOS (15 or later), join the camera WiFi manually.
 - **From source:** Python 3.12, `pip install -r requirements.txt`, then `python3 -m endoskop`.
 - **Devices:** the KS Tools 550.7560 picture stream was confirmed on a real device at 640x480, about 16 fps.
   Higher resolutions are not supported so far. Other scopes using the same protocols may work, but are untested.
 - **Unknown camera:** join its WiFi, start the program with `--diagnose` and open an issue with the report.
   Remove anything private first.
 
-MIT license, except for the Schriimo logo (`data/schriimo.svg`). Barlow font: SIL Open Font License. Not affiliated with KS Tools or inskam. Protocol credits are listed above.
+MIT license, except for the Schriimo logo (`data/schriimo.svg`) and the Guck-O-Mat logo (`data/marke/`). Barlow font: SIL Open Font License. Not affiliated with KS Tools or inskam. Protocol credits are listed above.

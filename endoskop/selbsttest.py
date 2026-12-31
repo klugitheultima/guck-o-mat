@@ -39,10 +39,18 @@ def _pruefen(ordner):
         _warte(app, lambda: meldungen or "Foto gespeichert" in fenster.kurz_text, 10, "Foto")
         if meldungen:
             raise RuntimeError(meldungen[0])
-        foto = os.path.join(fotos, os.listdir(fotos)[0])
+        foto = next(os.path.join(fotos, n) for n in sorted(os.listdir(fotos), key=len))
         with Image.open(foto) as bild:
             bild.load()
             print(f"Foto: in Ordnung ({bild.width}x{bild.height})")
+
+        fenster.bildfeld.waehle("Dunkle Stellen")
+        time.sleep(1.1)                # neuer Zeitstempel im Dateinamen
+        fenster.foto()
+        _warte(app, lambda: any("_bestes-foto" in n for n in os.listdir(fotos))
+               and not any(f.is_alive() for f in fenster.bote.faeden), 20, "Bestes Foto")
+        fenster.bildfeld.waehle("Original")
+        print("Bild verbessern und Bestes Foto: in Ordnung")
 
         fenster.aufnahme_umschalten()
         aufnahme = fenster.aufnahme
@@ -74,6 +82,19 @@ def _pruefen(ordner):
         if not betrachter.bilder_gezeigt:
             raise RuntimeError("Abspielen: " + betrachter.flaeche.text)
         print("Abspielen im Programm: in Ordnung")
+
+        betrachter.k_bearbeiten.click()
+        bank = fenster.galerie.werkbank
+        _warte(app, lambda: bank.streifen.dauer and bank.roh is not None, 15, "Video zum Bearbeiten öffnen")
+        bank.streifen.setze_griff("anfang", 1.0)
+        bank.streifen.setze_griff("ende", 2.0)
+        bank.speichern()
+        _warte(app, lambda: bank.abbruch is None, 60, "Bearbeitetes Video speichern")
+        neu = betrachter.pfad or ""
+        _warte(app, lambda: betrachter.bilder_gezeigt, 15, "Bearbeitetes Video abspielen")
+        if "_bearbeitet" not in neu or abs(betrachter.player.dauer - 1) > 0.1:
+            raise RuntimeError(f"Bearbeitetes Video stimmt nicht: {betrachter.player.dauer:.2f} s statt 1 s")
+        print("Video bearbeiten: in Ordnung")
     finally:
         fenster.close()
         _warte(app, lambda: fenster.fertig, 40, "Beenden")

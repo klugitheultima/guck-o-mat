@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Endoskop
+Name=Guck-O-Mat
 GenericName=WLAN-Endoskop
 Comment=Bild eines WLAN-Endoskops ansehen, fotografieren und filmen
-Exec=endoskop
-Icon=endoskop
+Exec=guck-o-mat
+Icon=guck-o-mat
 Terminal=false
 Categories=AudioVideo;Video;
 Keywords=Endoskop;Kamera;KS Tools;Inspektion;

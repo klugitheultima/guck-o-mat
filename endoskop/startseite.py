@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from . import stil
-from .bausteine import Figur, RundKnopf, Symbolbild, text
+from .bausteine import Figur, Marke, RundKnopf, Symbolbild, text
 
 SCHRITTE = (
     ("Endoskop einschalten", "Die WLAN-Anzeige am Griff leuchtet."),
@@ -12,31 +12,24 @@ SCHRITTE = (
 )
 INTERNET = {
     True: ("kabel", "Das Internet läuft über dein Netzwerkkabel weiter."),
-    False: ("wlan", "Solange das Endoskop verbunden ist, hat dieser Computer kein Internet."),
-    None: ("info", "Falls dieser Computer nur über WLAN online ist, hat er kein Internet, "
-                   "solange das Endoskop verbunden ist."),
+    False: ("wlan", "Solange das Endoskop verbunden ist, hat dieser Computer kein Internet. "
+                    "Tipp: Mit einem Netzwerkkabel (LAN) läuft es weiter."),
+    None: ("info", "Solange das Endoskop verbunden ist, hast du über WLAN kein Internet. "
+                   "Mit einem Netzwerkkabel (LAN) läuft es weiter."),
 }
 
 
 class Startseite(QWidget):
     def __init__(self, verbinden):
         super().__init__()
-        self.k_verbinden = RundKnopf("Verbinden", "verbinden", 236, verbinden, "licht", ring=True,
-                                     gehaeuse=stil.PETROL)
+        self.k_verbinden = RundKnopf("Verbinden", "verbinden", 236, verbinden, "haupt", ring=True,
+                                     gehaeuse=stil.FLAECHE)
         self.status = text("", "lauftext")
         self.status.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
         self.status.setFixedSize(270, 76)
 
         links = QVBoxLayout()
         links.setSpacing(0)
-        self.held = Figur("endoskop", 150)
-        self.held.setVisible(False)
-        kopf = QHBoxLayout()
-        kopf.setSpacing(20)
-        kopf.addWidget(self.held)
-        kopf.addWidget(text("So geht es los", "titel"), 1)
-        links.addLayout(kopf)
-        links.addSpacing(26)
         gitter = QGridLayout()
         gitter.setHorizontalSpacing(20)
         gitter.setVerticalSpacing(24)
@@ -45,7 +38,7 @@ class Startseite(QWidget):
             zahl = QLabel(str(nummer))
             zahl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             zahl.setFixedSize(46, 46)
-            zahl.setStyleSheet(f"border: 2px solid {stil.HELL}; border-radius: 23px; "
+            zahl.setStyleSheet(f"border: 2px solid {stil.LINIE}; border-radius: 23px; "
                                "font-size: 21px; font-weight: 600;")
             gitter.addWidget(zahl, nummer, 0, Qt.AlignmentFlag.AlignTop)
             block = QVBoxLayout()
@@ -54,6 +47,7 @@ class Startseite(QWidget):
             satz = text(satz, "matt")
             satz.setFont(stil.schrift(17))
             block.addWidget(satz)
+            block.addStretch(1)
             gitter.addLayout(block, nummer, 1)
         links.addLayout(gitter)
 
@@ -87,6 +81,7 @@ class Startseite(QWidget):
         innen.setContentsMargins(36, 24, 36, 24)
         innen.setSpacing(28)
         innen.addStretch(1)
+        innen.addWidget(Marke(560), 0, Qt.AlignmentFlag.AlignLeft)
         innen.addLayout(oben)
         innen.addWidget(karte)
         innen.addStretch(1)
@@ -96,11 +91,6 @@ class Startseite(QWidget):
         aufbau.addWidget(block, 100)
         aufbau.addStretch(1)
         self.zeige_internet(None)
-
-    def resizeEvent(self, ereignis):
-        # Die große Figur nur, wenn die Schritte trotzdem ohne Gedränge passen.
-        self.held.setVisible(self.height() >= 700 and stil.figur_da("endoskop"))
-        super().resizeEvent(ereignis)
 
     def zeige_internet(self, ueber_kabel):
         symbol, satz = INTERNET[ueber_kabel]

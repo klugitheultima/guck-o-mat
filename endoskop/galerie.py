@@ -1,22 +1,22 @@
 """Galerie, Fotoansicht und eingebauter Videospieler."""
 import os
 import re
-import threading
 from datetime import datetime
 
 from PIL import Image
 from PySide6.QtCore import QFile, QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
                                QSlider, QStyledItemDelegate, QStackedWidget, QVBoxLayout, QWidget)
 
-from . import stil
-from .aufnahme import video_vorschau
+from . import markierungen, stil
+from .aufnahme import KENNUNGEN, video_vorschau, zerlegen
 from .bausteine import Bildflaeche, Dialog, Figur, knopf, text, zeit_text, zu_qimage
+from .spieler import Spieler
+from .werkbank import Werkbank, bearbeitung
 
 SEITE = 60          # so viele Aufnahmen kommen auf einmal in die Galerie
-VORSCHAU, DAUER, VIDEO, DATUM = (Qt.ItemDataRole.UserRole + n for n in range(4))
+VORSCHAU, DAUER, VIDEO, DATUM, KENNUNG = (Qt.ItemDataRole.UserRole + n for n in range(5))
 
 
 def ist_video(pfad):
@@ -32,6 +32,26 @@ def datum_text(pfad):
         return datetime.fromtimestamp(os.path.getmtime(pfad)).strftime("%d.%m.%Y, %H:%M")
     except OSError:
         return ""
+
+
+def kennung_text(pfad):
+    return KENNUNGEN.get(zerlegen(pfad)[1], "")
+
+
+AUTOMATISCH = ("bestes-foto", "verbessert", None)     # Fassungen eines Fotos, die beste zuerst
+
+
+def fassungen_bilden(pfade):
+    """Original und automatisch errechnete Fotos zusammenfassen -> [[beste Fassung, …, Original], …]"""
+    gruppen = {}
+    for pfad in pfade:
+        stamm, kennung = zerlegen(pfad)
+        allein = ist_video(pfad) or kennung not in AUTOMATISCH
+        gruppen.setdefault(pfad if allein else (os.path.dirname(pfad), stamm), []).append(pfad)
+    for gruppe in gruppen.values():
+        if len(gruppe) > 1:
+            gruppe.sort(key=lambda p: (AUTOMATISCH.index(zerlegen(p)[1]), p))
+    return list(gruppen.values())
 
 
 def lade_vorschau(pfad, breite=1920):
@@ -84,6 +104,15 @@ class Kachel(QStyledItemDelegate):
                 maler.drawRoundedRect(schild, 6, 6)
                 maler.setPen(QColor(stil.KREIDE))
                 maler.drawText(schild, Qt.AlignmentFlag.AlignCenter, inhalt)
+        if index.data(KENNUNG):
+            maler.setFont(stil.schrift(14, True))
+            breite = maler.fontMetrics().horizontalAdvance(index.data(KENNUNG)) + 18
+            schild = QRectF(bild.x() + 8, bild.y() + 8, breite, 26)
+            maler.setPen(Qt.PenStyle.NoPen)
+            maler.setBrush(QColor(stil.BAMBUS))
+            maler.drawRoundedRect(schild, 6, 6)
+            maler.setPen(QColor(stil.TIEF))
+            maler.drawText(schild, Qt.AlignmentFlag.AlignCenter, index.data(KENNUNG))
         aktiv = zustand & option.state.State_Selected and zustand & option.state.State_HasFocus
         if aktiv or zustand & option.state.State_MouseOver:
             maler.setBrush(Qt.BrushStyle.NoBrush)
@@ -159,7 +188,7 @@ class Zeitleiste(QSlider):
         maler.setPen(Qt.PenStyle.NoPen)
         mitte, lang = self.height() / 2, self.width() - 24
         x = 12 + lang * (self.value() / self.maximum() if self.maximum() else 0)
-        maler.setBrush(QColor(stil.HELL))
+        maler.setBrush(QColor(stil.LINIE))
         maler.drawRoundedRect(QRectF(12, mitte - 3, lang, 6), 3, 3)
         maler.setBrush(QColor(stil.KREIDE))
         maler.drawRoundedRect(QRectF(12, mitte - 3, x - 12, 6), 3, 3)
@@ -170,11 +199,15 @@ class Betrachter(QWidget):
     """Ein Foto groß oder ein Video zum Abspielen."""
     zurueck = Signal()
     geloescht = Signal()
+    loeschbeginn = Signal()
+    bearbeiten = Signal(str)
 
     def __init__(self, bote):
         super().__init__()
         self.bote = bote
         self.dateien, self.position = [], 0
+        self.fassungen = {}            # erste Fassung -> alle Fassungen dieses Fotos
+        self.gewaehlt = None           # andere Fassung als die erste
         self.bilder_gezeigt = 0        # für Tests: angekommene Videobilder
         self.player = None
         self.flaeche = Bildflaeche()
@@ -191,6 +224,8 @@ class Betrachter(QWidget):
         self.k_vor = knopf("", lambda: self.blaettern(-1), None, "vor", "Neuere Aufnahme (Pfeil links)")
         self.k_nach = knopf("", lambda: self.blaettern(1), None, "nach", "Ältere Aufnahme (Pfeil rechts)")
         self.k_loeschen = knopf("Löschen", self.loeschen, "umriss", "loeschen")
+        self.k_bearbeiten = knopf("Bearbeiten", lambda: self.bearbeiten.emit(self.pfad), figur="schneiden",
+                                  tipp="Kürzen, Farbe anpassen, glätten")
         self.k_mehr = knopf("", self._menue, "umriss", "mehr", "Weitere Möglichkeiten")
         for schmal in (self.k_vor, self.k_nach, self.k_mehr):
             schmal.setFixedWidth(60)
@@ -202,6 +237,7 @@ class Betrachter(QWidget):
         kopf.addWidget(knopf("Galerie", self.zurueck.emit, None, "zurueck", "Zurück zur Galerie (Esc)"))
         kopf.addSpacing(8)
         kopf.addWidget(self.titel, 1)
+        kopf.addWidget(self.k_bearbeiten)
         kopf.addWidget(self.k_loeschen)
         kopf.addWidget(self.k_mehr)
         fuss = QHBoxLayout()
@@ -213,6 +249,10 @@ class Betrachter(QWidget):
         fuss.addWidget(self.zeit)
         self.fuss_text = text("", "matt", False)
         self.fuss_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.wahl = QWidget()
+        self.wahl_reihe = QHBoxLayout(self.wahl)
+        self.wahl_reihe.setContentsMargins(0, 0, 0, 0)
+        fuss.addWidget(self.wahl)
         fuss.addWidget(self.fuss_text, 1)
         fuss.addWidget(self.k_extern)
         fuss.addWidget(self.k_nach)
@@ -223,31 +263,46 @@ class Betrachter(QWidget):
         aufbau.addWidget(self.flaeche, 1)
         aufbau.addLayout(fuss)
 
-        self.wache = QTimer(self, singleShot=True, interval=6000)
-        self.wache.timeout.connect(lambda: self._gescheitert("Es kommt kein Bild."))
-
     @property
     def pfad(self):
-        return self.dateien[self.position] if 0 <= self.position < len(self.dateien) else None
+        return self.gewaehlt or self.dateien[self.position] if 0 <= self.position < len(self.dateien) else None
 
     def _player(self):
         if self.player is None:
-            self.player = QMediaPlayer(self)
-            self.senke = QVideoSink(self)
-            self.senke.videoFrameChanged.connect(self._videobild)
-            self.player.setVideoSink(self.senke)
-            self.player.durationChanged.connect(self._zeit_zeigen)
-            self.player.positionChanged.connect(self._zeit_zeigen)
-            self.player.playbackStateChanged.connect(self._zustand)
-            self.player.errorOccurred.connect(lambda _art, meldung: self._gescheitert(meldung))
+            self.player = Spieler(self)
+            self.player.bild.connect(self._videobild)
+            self.player.geoeffnet.connect(self._zeit_zeigen)
+            self.player.am_ende.connect(lambda: self._zeit_zeigen(self.player.dauer))
+            self.player.zustand.connect(self._zustand)
+            self.player.gescheitert.connect(self._gescheitert)
         return self.player
 
-    def zeige(self, dateien, position):
+    def _gruppe(self):
+        return self.fassungen.get(self.dateien[self.position], [self.pfad])
+
+    def _wahl_aufbauen(self):
+        while self.wahl_reihe.count():
+            self.wahl_reihe.takeAt(0).widget().deleteLater()
+        gruppe = self._gruppe()
+        for pfad in gruppe if len(gruppe) > 1 else ():
+            neu = knopf(kennung_text(pfad) or "Original", lambda p=pfad: self.zeige_fassung(p), "filter")
+            neu.setCheckable(True)
+            neu.setChecked(pfad == self.pfad)
+            self.wahl_reihe.addWidget(neu)
+        self.wahl.setVisible(len(gruppe) > 1)
+
+    def zeige_fassung(self, pfad):
+        self.zeige(self.dateien, self.position, pfad)
+
+    def zeige(self, dateien, position, fassung=None):
         self.anhalten()
+        self.gewaehlt = fassung
         self.dateien, self.position = dateien, position
         pfad = self.pfad
         video = ist_video(pfad)
-        self.titel.setText(("Video, " if video else "Foto, ") + datum_text(pfad))
+        self.titel.setText(datum_text(pfad) + (f", {kennung_text(pfad)}" if kennung_text(pfad) else ""))
+        self._wahl_aufbauen()
+        self.k_bearbeiten.setVisible(video and bearbeitung is not None)
         self.k_vor.setEnabled(position > 0)
         self.k_nach.setEnabled(position + 1 < len(dateien))
         self._spielleiste(video)
@@ -258,9 +313,8 @@ class Betrachter(QWidget):
             self.leiste.setRange(0, 0)
             self.zeit.setText("00:00 / 00:00")
             player = self._player()
-            player.setSource(QUrl.fromLocalFile(pfad))
-            self.wache.start()
-            player.play()
+            player.lade(pfad)
+            player.start()
             return
 
         def fertig(bild, fehler):
@@ -275,35 +329,27 @@ class Betrachter(QWidget):
         self.fuss_text.setVisible(not sichtbar and not extern)
         self.k_extern.setVisible(extern)
 
-    def _videobild(self, bild):
-        if not bild.isValid() or not self.pfad or not ist_video(self.pfad):
-            return
-        fertig = bild.toImage()
-        if fertig.isNull():
-            return
-        self.wache.stop()
-        self.bilder_gezeigt += 1
-        self.flaeche.zeige(fertig)
+    def _videobild(self, bild, _zeit):
+        if self.pfad and ist_video(self.pfad):
+            self.bilder_gezeigt += 1
+            self.flaeche.zeige(bild)
+            self._zeit_zeigen()
 
-    def _zeit_zeigen(self, *_):
-        dauer, stelle = self.player.duration(), self.player.position()
-        if self.leiste.maximum() != dauer:
-            self.leiste.setRange(0, dauer)
+    def _zeit_zeigen(self, stelle=None):
+        dauer = self.player.dauer
+        stelle = self.player.stelle if stelle is None else stelle
+        self.leiste.setRange(0, round(dauer * 1000))
         if not self.leiste.gezogen:
-            self.leiste.setValue(stelle)
-        self.zeit.setText(f"{zeit_text(stelle / 1000)} / {zeit_text(round(dauer / 1000))}")
+            self.leiste.setValue(round(stelle * 1000))
+        self.zeit.setText(f"{zeit_text(stelle)} / {zeit_text(round(dauer))}")
 
     def _zustand(self, *_):
-        laeuft = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-        self.k_spielen.setIcon(stil.symbol("pause" if laeuft else "abspielen"))
+        self.k_spielen.setIcon(stil.symbol("pause" if self.player.laeuft else "abspielen"))
 
     def _springen(self, stelle):
-        if self.player.playbackState() == QMediaPlayer.PlaybackState.StoppedState:
-            self.player.pause()        # am Ende stehen geblieben: erst wieder öffnen
-        self.player.setPosition(stelle)
+        self.player.springe(stelle / 1000)
 
     def _gescheitert(self, meldung):
-        self.wache.stop()
         if not self.pfad or not ist_video(self.pfad):
             return
         self._spielleiste(False, extern=True)
@@ -313,17 +359,14 @@ class Betrachter(QWidget):
     def umschalten(self):
         if self.player is None or not self.leiste.isVisible():
             return
-        if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+        if self.player.laeuft:
             self.player.pause()
         else:
-            self.player.play()
+            self.player.start()
 
     def anhalten(self):
-        """Video schließen; unter Windows bliebe die Datei sonst gesperrt."""
-        self.wache.stop()
         if self.player:
-            self.player.stop()
-            self.player.setSource(QUrl())
+            self.player.entladen()
 
     def blaettern(self, richtung):
         if 0 <= self.position + richtung < len(self.dateien):
@@ -349,16 +392,46 @@ class Betrachter(QWidget):
             return
         if self.player:
             self.player.pause()
-        art = "Video" if ist_video(pfad) else "Foto"
-        if Dialog(self, f"{art} löschen?",
-                  f"Das {art} vom {datum_text(pfad)} kommt in den Papierkorb.",
-                  (("In den Papierkorb", "rot"), ("Behalten", None))).waehlen() != 0:
+        gruppe = self._gruppe()
+        if len(gruppe) > 1:
+            wahl = Dialog(self, "Foto löschen?",
+                          f"Vom Foto vom {datum_text(pfad)} gibt es {len(gruppe)} Fassungen.",
+                          (("Alle Fassungen in den Papierkorb", "rot"),
+                           (f"Nur „{kennung_text(pfad) or 'Original'}“ in den Papierkorb", None),
+                           ("Behalten", "umriss"))).waehlen()
+            weg = {0: list(gruppe), 1: [pfad]}.get(wahl)
+        else:
+            art = "Video" if ist_video(pfad) else "Foto"
+            wahl = Dialog(self, f"{art} löschen?", f"Das {art} vom {datum_text(pfad)} kommt in den Papierkorb.",
+                          (("In den Papierkorb", "rot"), ("Behalten", None))).waehlen()
+            weg = [pfad] if wahl == 0 else None
+        if not weg:
             return
         self.anhalten()
+        self.k_loeschen.setEnabled(False)
+        self.loeschbeginn.emit()
+        self._wegwerfen(weg, 25)
+
+    def _wegwerfen(self, pfade, versuche):
+        """Unter Windows gibt die Vorschau die Datei erst etwas später frei, darum mehrere Versuche."""
+        pfad = pfade[0]
         datei = QFile(pfad)
-        if not datei.moveToTrash():
+        if not datei.moveToTrash() and os.path.exists(pfad):
+            if versuche > 1:
+                QTimer.singleShot(200, self, lambda: self._wegwerfen(pfade, versuche - 1))
+                return
             Dialog(self, "Löschen hat nicht geklappt",
-                   f"{datei.errorString()}\n\nDie Datei liegt hier:\n{pfad}").waehlen()
+                   "Vielleicht ist die Datei noch in einem anderen Programm offen. Schließe es und versuche es "
+                   f"noch einmal.\n\n{datei.errorString()}\n{pfad}").waehlen()
+        else:
+            try:
+                markierungen.loeschen(pfad)
+            except markierungen.MarkierungsFehler as fehler:
+                print(fehler)
+            if len(pfade) > 1:
+                self._wegwerfen(pfade[1:], 25)
+                return
+        self.k_loeschen.setEnabled(True)
         self.geloescht.emit()
 
 
@@ -400,7 +473,7 @@ class Galerie(QWidget):
         mitte.addStretch(2)
         self.inhalt.addWidget(leer)
         self.aufnahme_text = QLabel()
-        self.aufnahme_text.setStyleSheet(f"background: {stil.ROT}; border-radius: 8px; padding: 6px 12px; "
+        self.aufnahme_text.setStyleSheet(f"background: {stil.ROT_FLAECHE}; border-radius: 8px; padding: 6px 12px; "
                                          "font-size: 16px; font-weight: 600;")
         self.aufnahme_text.hide()
         kopf = QHBoxLayout()
@@ -431,10 +504,16 @@ class Galerie(QWidget):
 
         self.betrachter = Betrachter(bote)
         self.betrachter.zurueck.connect(self.zeige_liste)
-        self.betrachter.geloescht.connect(self.neu_laden)
+        self.betrachter.geloescht.connect(self._geloescht)
+        self.betrachter.loeschbeginn.connect(self._vorschau_anhalten)
         self.stapel = QStackedWidget()
         self.stapel.addWidget(liste)
         self.stapel.addWidget(self.betrachter)
+        self.werkbank = Werkbank(bote)
+        self.werkbank.zurueck.connect(self._werkbank_zu)
+        self.werkbank.gespeichert.connect(self._werkbank_fertig)
+        self.betrachter.bearbeiten.connect(self._werkbank_auf)
+        self.stapel.addWidget(self.werkbank)
         ganz = QVBoxLayout(self)
         ganz.setContentsMargins(0, 0, 0, 0)
         ganz.addWidget(self.stapel)
@@ -442,6 +521,52 @@ class Galerie(QWidget):
     @property
     def im_betrachter(self):
         return self.stapel.currentIndex() == 1
+
+    def _vorschau_anhalten(self):
+        self.nummer += 1
+
+    def _geloescht(self):
+        if self.stapel.currentIndex() != 2:
+            self.neu_laden()
+
+    @property
+    def in_werkbank(self):
+        return self.stapel.currentIndex() == 2
+
+    @property
+    def speichert(self):
+        return self.werkbank.abbruch is not None
+
+    def _werkbank_auf(self, pfad):
+        self.betrachter.anhalten()
+        self.stapel.setCurrentIndex(2)
+        self.werkbank.oeffne(pfad)
+        self.window().setFocus()
+
+    def _werkbank_zu(self):
+        self.stapel.setCurrentIndex(1)
+        self.betrachter.zeige(self.betrachter.dateien, self.betrachter.position, self.betrachter.gewaehlt)
+        self.window().setFocus()
+
+    def _werkbank_fertig(self, ziel):
+        """Das neue Video gleich zeigen, in der Liste steht es vorn."""
+        self.neu_laden()
+        self.zeige_datei(ziel)
+
+    def zeige_datei(self, pfad):
+        erste = next((e for e, gruppe in self.betrachter.fassungen.items() if pfad in gruppe), pfad)
+        if erste not in self.dateien:
+            self.k_filter["alle"].setChecked(True)
+            self.filtern("alle")
+        if erste in self.dateien:
+            self.stapel.setCurrentIndex(1)
+            self.betrachter.zeige(self.dateien, self.dateien.index(erste), pfad)
+            self.window().setFocus()
+
+    def anhalten(self):
+        self.betrachter.anhalten()
+        if not self.speichert:
+            self.werkbank.anhalten()
 
     def neu_laden(self):
         self.betrachter.anhalten()
@@ -451,10 +576,12 @@ class Galerie(QWidget):
             try:
                 with os.scandir(ordner) as eintraege:
                     gefunden += [(e.stat().st_mtime, e.path) for e in eintraege
-                                 if e.name.lower().endswith(endungen) and e.path not in offen]
+                                 if e.name.lower().endswith(endungen) and e.path not in offen and e.stat().st_size]
             except OSError:
                 pass
-        self.alle = [pfad for _, pfad in sorted(gefunden, reverse=True)]
+        gruppen = fassungen_bilden(pfad for _, pfad in sorted(gefunden, reverse=True))
+        self.alle = [gruppe[0] for gruppe in gruppen]
+        self.betrachter.fassungen = {gruppe[0]: gruppe for gruppe in gruppen}
         videos = sum(map(ist_video, self.alle))
         for art, name, anzahl in (("alle", "Alle", len(self.alle)), ("foto", "Fotos", len(self.alle) - videos),
                                   ("video", "Videos", videos)):
@@ -487,10 +614,12 @@ class Galerie(QWidget):
             video = ist_video(pfad)
             eintrag.setData(VIDEO, video)
             eintrag.setData(DATUM, datum_text(pfad))
+            eintrag.setData(KENNUNG, kennung_text(pfad))
             eintrag.setData(Qt.ItemDataRole.AccessibleTextRole,
                             ("Video, " if video else "Foto, ") + datum_text(pfad))
             self.raster.addItem(eintrag)
-        threading.Thread(target=self._vorschau_schleife, args=(self.nummer, start, neu), daemon=True).start()
+        nummer = self.nummer
+        self.bote.hintergrund(lambda: self._vorschau_schleife(nummer, start, neu))
 
     def _vorschau_schleife(self, nummer, start, dateien):
         for zeile, pfad in enumerate(dateien, start):

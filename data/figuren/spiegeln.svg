@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <circle cx="28" cy="27" r="8" fill="#EDF4F2"/>
-  <path d="M9 23 15 38 31 42 40 54 44 41M31 42 32 63 36 77 35 92M32 63 18 70 9 84" fill="none" stroke="#EDF4F2" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="72" cy="27" r="8" fill="#7CC5BD"/>
-  <path d="M91 23 85 38 69 42 60 54 56 41M69 42 68 63 64 77 65 92M68 63 82 70 91 84" fill="none" stroke="#7CC5BD" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M50 8V18M50 28V34M50 45V55M50 65V75M50 85V93" fill="none" stroke="#7CC5BD" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="28" cy="27" r="8" fill="#F3F7EA"/>
+  <path d="M9 23 15 38 31 42 40 54 44 41M31 42 32 63 36 77 35 92M32 63 18 70 9 84" fill="none" stroke="#F3F7EA" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="72" cy="27" r="8" fill="#A6D63C"/>
+  <path d="M91 23 85 38 69 42 60 54 56 41M69 42 68 63 64 77 65 92M68 63 82 70 91 84" fill="none" stroke="#A6D63C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M50 8V18M50 28V34M50 45V55M50 65V75M50 85V93" fill="none" stroke="#A6D63C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

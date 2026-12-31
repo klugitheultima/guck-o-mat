@@ -21,15 +21,11 @@ import sysconfig
 from importlib import metadata
 from pathlib import Path
 
-PAKET = "freies-endoskop"
 WURZEL = Path(__file__).resolve().parent.parent
 HIER = WURZEL / "packaging"
 BAU = Path(os.environ.get("ENDOSKOP_BUILD", WURZEL / "build")).resolve()
 DIST = Path(os.environ.get("ENDOSKOP_DIST", WURZEL / "dist")).resolve()
 VORBEREITET = BAU / "vorbereitet"
-BUNDLE = BAU / "bundle" / "Endoskop"
-APP = BAU / "bundle" / "Endoskop.app"
-
 # Bibliotheken, die bewusst vom System kommen (siehe VOM_SYSTEM in endoskop.spec), dazu die X11-Teile
 # für Qt. "pruefen" meldet, wenn etwas fehlt.
 DEB_DEPENDS = """libstdc++6, libgcc-s1, zlib1g, libexpat1, libgpg-error0, libcom-err2,
@@ -37,18 +33,26 @@ DEB_DEPENDS = """libstdc++6, libgcc-s1, zlib1g, libexpat1, libgpg-error0, libcom
  libx11-6, libx11-xcb1, libxcb1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1,
  libxcb-randr0, libxcb-render0, libxcb-render-util0, libxcb-shape0, libxcb-shm0, libxcb-sync1,
  libxcb-util1, libxcb-xfixes0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0,
- libxext6, libxrandr2, libpulse0, libva2, libva-drm2,
  libwayland-client0, libwayland-cursor0, libwayland-egl1"""
 
 
-def version():
-    """Einzige Quelle ist endoskop.__version__; ohne Import, damit keine Abhängigkeit nötig ist."""
+def angabe(name, ersatz):
+    """Wert aus endoskop/__init__.py; ohne Import, damit keine Abhängigkeit nötig ist."""
     text = (WURZEL / "endoskop" / "__init__.py").read_text(encoding="utf-8")
-    treffer = re.search(r"""^__version__\s*=\s*["']([^"']+)["']""", text, re.M)
+    treffer = re.search(rf"""^{name}\s*=\s*["']([^"']+)["']""", text, re.M)
     if not treffer:
-        print("Warnung: endoskop.__version__ fehlt, verwende 0.0.0", file=sys.stderr)
-        return "0.0.0"
-    return treffer[1]
+        print(f"Warnung: endoskop.{name} fehlt, verwende {ersatz}", file=sys.stderr)
+    return treffer[1] if treffer else ersatz
+
+
+def version():
+    return angabe("__version__", "0.0.0")
+
+
+NAME = angabe("NAME", "Guck-O-Mat")  # sichtbarer Name, auch für Programm- und Paketdateien
+PAKET = "guck-o-mat"  # Debian-Paket, Befehl, Ordner in /opt, Desktop-Datei
+BUNDLE = BAU / "bundle" / NAME
+APP = BAU / "bundle" / f"{NAME}.app"
 
 
 def lauf(*befehl, **kw):
@@ -64,30 +68,27 @@ def neu(ordner):
 
 # ---------------------------------------------------------------- Vorbereitung
 
-def symbol():
-    from PIL import Image
-
-    pngs = sorted((WURZEL / "data").rglob("*.png"), key=lambda p: (p.stem != "endoskop", str(p)))
-    if not pngs:
-        sys.exit("Kein PNG für das Programmsymbol in data/ gefunden")
-    print("Symbol:", pngs[0])
-    bild = Image.open(pngs[0]).convert("RGBA")
-    seite = max(bild.size)
-    quadrat = Image.new("RGBA", (seite, seite))
-    quadrat.paste(bild, ((seite - bild.width) // 2, (seite - bild.height) // 2))
-    return quadrat
-
-
 def icons():
+    """Jede Größe stammt aus einer eigenen Vorlage, 16 und 24 sind vereinfacht gezeichnet."""
     from PIL import Image
 
-    bild = symbol()
+    marke = WURZEL / "data/marke"
+    bilder = {g: Image.open(marke / f"icon-{g}.png").convert("RGBA")
+              for g in (16, 24, 32, 48, 64, 128, 256, 512)}
+    bilder[1024] = Image.open(WURZEL / "data/endoskop.png").convert("RGBA")
+    for g, bild in bilder.items():
+        if bild.size != (g, g):
+            sys.exit(f"Symbol für {g} px hat {bild.width}x{bild.height} px")
+
     ordner = neu(VORBEREITET / "icons")
-    for g in (16, 24, 32, 48, 64, 128, 256, 512):
-        bild.resize((g, g), Image.LANCZOS).save(ordner / f"{g}.png")
-    bild.resize((256, 256), Image.LANCZOS).save(
-        VORBEREITET / "endoskop.ico", sizes=[(g, g) for g in (16, 24, 32, 48, 64, 128, 256)])
-    bild.resize((1024, 1024), Image.LANCZOS).save(VORBEREITET / "endoskop.icns")
+    for g in bilder:
+        if g <= 512:
+            shutil.copy(marke / f"icon-{g}.png", ordner / f"{g}.png")
+    ico = [g for g in bilder if g <= 256]
+    bilder[256].save(VORBEREITET / "endoskop.ico", sizes=[(g, g) for g in ico],
+                     append_images=[bilder[g] for g in ico])
+    bilder[1024].save(VORBEREITET / "endoskop.icns",
+                      append_images=[bilder[g] for g in (32, 64, 128, 256, 512)])
 
 
 def lizenzen():
@@ -97,15 +98,19 @@ def lizenzen():
     eigene = next((p for p in (WURZEL / "LICENSE", WURZEL / "LICENSE.txt") if p.exists()), None)
     if not eigene:
         sys.exit("LICENSE (MIT) fehlt im Hauptordner")
-    shutil.copy(eigene, ziel / "MIT-Endoskop.txt")
+    shutil.copy(eigene, ziel / "MIT-Guck-O-Mat.txt")
 
     shutil.copy(WURZEL / "data/schrift/OFL.txt", ziel / "Barlow-OFL.txt")
 
-    for name in ("pillow", "imageio-ffmpeg", "pyinstaller"):
+    for name in ("pillow", "imageio-ffmpeg", "numpy", "opencv-python-headless", "pyinstaller"):
         paket = metadata.distribution(name)
         for datei in paket.files or []:
-            if ".dist-info" in str(datei) and re.match(r"(LICEN[SC]E|COPYING)", datei.name):
-                shutil.copy(paket.locate_file(datei), ziel / f"{name}-{Path(datei.name).stem}.txt")
+            teile = Path(str(datei)).parts
+            if not teile[0].endswith(".dist-info") or not re.search(r"LICEN[SC]E|COPYING", datei.name):
+                continue
+            # numpy hat viele gleichnamige Dateien in Unterordnern, deshalb den Pfad in den Namen nehmen
+            teile = [t for t in teile[1:-1] if t not in ("licenses", name)] + [Path(datei.name).stem]
+            shutil.copy(paket.locate_file(datei), ziel / f"{'-'.join([name, *teile])}.txt")
     for ordner in (sysconfig.get_path("stdlib"), sys.base_prefix):
         python = Path(ordner) / "LICENSE.txt"
         if python.exists():
@@ -130,7 +135,7 @@ def lizenzen():
     }[sys.platform]
     (ziel / "FFmpeg-Quellen.txt").write_text(
         "Diese Datei betrifft das eigenständige Programm ffmpeg, das als Unterprozess Videos aufnimmt.\n"
-        "Die FFmpeg-Bibliotheken von QtMultimedia sind davon getrennt (LGPL, siehe DRITTANBIETER.md).\n"
+        "Die FFmpeg-Bibliotheken von OpenCV sind davon getrennt (LGPL, siehe DRITTANBIETER.md).\n"
         "Lizenz: GNU GPL Version 3 (GPL-3.0.txt), da mit --enable-gpl gebaut.\n\n"
         f"Quelltext dieser Fassung: {quelle}\n"
         f"Herkunft und Bauanleitung der Programmdatei: {bauer}\n"
@@ -142,9 +147,9 @@ def lizenzen():
 def versionsinfo(v):
     zahlen = tuple((list(map(int, re.findall(r"\d+", v)))[:4] + [0] * 4)[:4])
     felder = {
-        "CompanyName": "Endoskop", "FileDescription": "Endoskop", "FileVersion": v,
-        "InternalName": "Endoskop", "LegalCopyright": "MIT-Lizenz",
-        "OriginalFilename": "Endoskop.exe", "ProductName": "Endoskop", "ProductVersion": v}
+        "CompanyName": "Schriimo", "FileDescription": NAME, "FileVersion": v,
+        "InternalName": NAME, "LegalCopyright": "MIT-Lizenz",
+        "OriginalFilename": f"{NAME}.exe", "ProductName": NAME, "ProductVersion": v}
     werte = ", ".join(f"StringStruct({k!r}, {w!r})" for k, w in felder.items())
     (VORBEREITET / "version.txt").write_text(
         f"VSVersionInfo(ffi=FixedFileInfo(filevers={zahlen}, prodvers={zahlen}), kids=["
@@ -181,7 +186,8 @@ def bundle():
     neu(BAU / "bundle")
     lauf(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
          "--workpath", BAU / "pyinstaller", "--distpath", BAU / "bundle", HIER / "endoskop.spec",
-         env=os.environ | {"ENDOSKOP_VORBEREITET": str(VORBEREITET), "ENDOSKOP_VERSION": v})
+         env=os.environ | {"ENDOSKOP_VORBEREITET": str(VORBEREITET), "ENDOSKOP_VERSION": v,
+                           "ENDOSKOP_NAME": NAME})
     if sys.platform.startswith("linux"):
         systemlizenzen(BUNDLE / "_internal" / "lizenzen" / "systembibliotheken")
 
@@ -192,14 +198,15 @@ def linux_dateien(wurzel):
     """Startmenüeintrag und Symbole, gleich für .deb und AppImage."""
     anwendungen = wurzel / "usr/share/applications"
     anwendungen.mkdir(parents=True)
-    # Der Dateiname muss zu setDesktopFileName("endoskop") passen, sonst fehlt unter Wayland das Symbol.
-    eintrag = (WURZEL / "data/endoskop.desktop").read_text(encoding="utf-8")
-    eintrag = re.sub(r"^(Exec|Icon)=.*$", rf"\1={PAKET}", eintrag, flags=re.M)
-    (anwendungen / "endoskop.desktop").write_text(eintrag, encoding="utf-8")
+    # Der Dateiname muss zu setDesktopFileName("guck-o-mat") passen, sonst fehlt unter Wayland das Symbol.
+    shutil.copy(WURZEL / f"data/{PAKET}.desktop", anwendungen)
     for png in (VORBEREITET / "icons").glob("*.png"):
         ziel = wurzel / f"usr/share/icons/hicolor/{png.stem}x{png.stem}/apps"
         ziel.mkdir(parents=True)
         shutil.copy(png, ziel / f"{PAKET}.png")
+    vektor = wurzel / "usr/share/icons/hicolor/scalable/apps"
+    vektor.mkdir(parents=True)
+    shutil.copy(WURZEL / "data/marke/icon.svg", vektor / f"{PAKET}.svg")
 
 
 def rechte(wurzel):
@@ -226,11 +233,11 @@ def deb():
     wurzel = neu(BAU / "deb")
     shutil.copytree(BUNDLE, wurzel / "opt" / PAKET, symlinks=True)
     (wurzel / "usr/bin").mkdir(parents=True)
-    (wurzel / "usr/bin" / PAKET).symlink_to(f"/opt/{PAKET}/Endoskop")
+    (wurzel / "usr/bin" / PAKET).symlink_to(f"/opt/{PAKET}/{NAME}")
     linux_dateien(wurzel)
     doku = wurzel / "usr/share/doc" / PAKET
     doku.mkdir(parents=True)
-    lizenz = (VORBEREITET / "lizenzen/MIT-Endoskop.txt").read_text(encoding="utf-8")
+    lizenz = (VORBEREITET / "lizenzen/MIT-Guck-O-Mat.txt").read_text(encoding="utf-8")
     dritte = (HIER / "lizenzen/DRITTANBIETER.md").read_text(encoding="utf-8")
     (doku / "copyright").write_text(
         f"{lizenz}\n{'-' * 78}\n\n{dritte}\nAlle Lizenztexte: /opt/{PAKET}/_internal/lizenzen\n",
@@ -238,7 +245,7 @@ def deb():
 
     besitzer = os.environ.get("GITHUB_REPOSITORY_OWNER")
     betreuer = (f"{besitzer} <{besitzer}@users.noreply.github.com>" if besitzer
-                else "Endoskop <noreply@localhost>")
+                else f"{NAME} <noreply@localhost>")
     projekt = os.environ.get("GITHUB_REPOSITORY")
     groesse = sum(p.lstat().st_size for p in wurzel.rglob("*") if p.is_file()) // 1024
     glibc = glibc_bedarf(wurzel)
@@ -269,8 +276,8 @@ def appimage():
     wurzel = neu(BAU / "AppDir")
     shutil.copytree(BUNDLE, wurzel / "opt" / PAKET, symlinks=True)
     linux_dateien(wurzel)
-    (wurzel / "AppRun").symlink_to(f"opt/{PAKET}/Endoskop")
-    shutil.copy(wurzel / "usr/share/applications/endoskop.desktop", wurzel)
+    (wurzel / "AppRun").symlink_to(f"opt/{PAKET}/{NAME}")
+    shutil.copy(wurzel / f"usr/share/applications/{PAKET}.desktop", wurzel)
     shutil.copy(VORBEREITET / "icons/256.png", wurzel / f"{PAKET}.png")
     (wurzel / ".DirIcon").symlink_to(f"{PAKET}.png")
     rechte(wurzel)
@@ -278,15 +285,15 @@ def appimage():
     laufzeit = os.environ.get("APPIMAGE_RUNTIME")  # sonst lädt appimagetool sie selbst
     # extract-and-run: läuft auch ohne FUSE, etwa in der CI
     lauf(werkzeug, "--no-appstream", *(["--runtime-file", laufzeit] if laufzeit else []),
-         wurzel, DIST / f"Endoskop-{v}-x86_64.AppImage",
+         wurzel, DIST / f"{NAME}-{v}-x86_64.AppImage",
          env=os.environ | {"ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1"})
 
 
 def windows():
     v = version()
     DIST.mkdir(parents=True, exist_ok=True)
-    name = f"Endoskop-{v}-windows-x64"
-    portabel = neu(BAU / "portabel") / "Endoskop"
+    name = f"{NAME}-{v}-windows-x64"
+    portabel = neu(BAU / "portabel") / NAME
     shutil.copytree(BUNDLE, portabel)
     shutil.make_archive(str(DIST / f"{name}-portabel"), "zip", portabel.parent, portabel.name)
     iscc = os.environ.get("ISCC") or shutil.which("ISCC") or next(
@@ -294,7 +301,7 @@ def windows():
          if (p := Path(os.environ.get(u, "")) / "Inno Setup 6/ISCC.exe").exists()), None)
     if not iscc:
         sys.exit("Inno Setup 6 fehlt")
-    lauf(iscc, f"/DAppVersion={v}", f"/DBundle={BUNDLE}", f"/DAusgabe={DIST}",
+    lauf(iscc, f"/DAppVersion={v}", f"/DName={NAME}", f"/DBundle={BUNDLE}", f"/DAusgabe={DIST}",
          f"/DDateiname={name}-setup", f"/DIcon={VORBEREITET / 'endoskop.ico'}",
          HIER / "windows/endoskop.iss")
 
@@ -302,7 +309,7 @@ def windows():
 def macos():
     DIST.mkdir(parents=True, exist_ok=True)
     # ditto erhält Symlinks und Signatur, shutil.make_archive nicht
-    ziel = DIST / f"Endoskop-{version()}-macos-{platform.machine()}.zip"
+    ziel = DIST / f"{NAME}-{version()}-macos-{platform.machine()}.zip"
     lauf("codesign", "--verify", "--deep", APP)
     lauf("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", APP, ziel)
 
@@ -313,15 +320,16 @@ def pruefen(programm=None):
     if programm:
         programm = Path(programm).resolve()
     elif sys.platform == "darwin":
-        programm = APP / "Contents/MacOS/Endoskop"
+        programm = APP / "Contents/MacOS" / NAME
     else:
-        programm = BUNDLE / ("Endoskop.exe" if sys.platform == "win32" else "Endoskop")
+        programm = BUNDLE / (f"{NAME}.exe" if sys.platform == "win32" else NAME)
     fehler = []
 
     if programm.suffix != ".AppImage":
         innen = (programm.parent.parent / "Resources" if sys.platform == "darwin"
                  else programm.parent / "_internal")
-        for name in ("MIT-Endoskop", "LGPL-3.0", "LGPL-2.1", "GPL-3.0", "Barlow-OFL", "FFmpeg-Quellen", "pillow-LICENSE"):
+        for name in ("MIT-Guck-O-Mat", "LGPL-3.0", "LGPL-2.1", "GPL-3.0", "Barlow-OFL", "FFmpeg-Quellen", "pillow-LICENSE", "numpy-LICENSE",
+                     "opencv-python-headless-LICENSE", "opencv-python-headless-LICENSE-3RD-PARTY"):
             if not (innen / "lizenzen" / f"{name}.txt").exists():
                 fehler.append(f"Lizenztext fehlt: {name}")
         if not any((innen / "data").rglob("*.png")):
@@ -333,8 +341,11 @@ def pruefen(programm=None):
             fehler.append("ffmpeg fehlt im Paket")
         else:
             subprocess.run([str(ffmpeg[0]), "-version"], check=True, stdout=subprocess.DEVNULL, timeout=60)
-        if not any(ordner.rglob("plugins/multimedia/*ffmpegmediaplugin*")):
-            fehler.append("FFmpeg-Plugin von QtMultimedia fehlt im Paket")
+        # OpenCV braucht seine eigenen FFmpeg-Bibliotheken zum Abspielen und meldet ihr Fehlen nicht.
+        muster = {"win32": "cv2/opencv_videoio_ffmpeg*.dll", "darwin": "libavcodec*.dylib"}.get(
+            sys.platform, "opencv_python_headless.libs/libavcodec*")
+        if not any(ordner.rglob(muster)):
+            fehler.append("FFmpeg-Bibliotheken von OpenCV fehlen im Paket")
         if sys.platform.startswith("linux"):
             for so in innen.rglob("*.so*"):
                 r = subprocess.run(["ldd", str(so)], capture_output=True, text=True,

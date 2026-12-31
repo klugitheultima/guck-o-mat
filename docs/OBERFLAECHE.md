@@ -6,11 +6,13 @@ Das Kamerabild ist die Hauptsache, alles andere bleibt ruhig.
 ## Farben
 | Name | Wert | Verwendung |
 |---|---|---|
-| Petrol tief | `#10313A` | Fensterfläche |
-| Petrol | `#1A4752` | Bedienspalte, Flächen |
-| Petrol hell | `#2B6270` | Hover, Linien, inaktive LEDs |
-| Kreide | `#EDF4F2` | Schrift, Symbole |
-| Prüflicht | `#FFD166` | nur Hauptaktion und leuchtende LEDs, Schrift darauf Petrol tief |
+| Bambus tief | `#16260D` | Fensterfläche, Schrift auf Bambus |
+| Bambus dunkel | `#24401A` | Bedienspalte, Flächen |
+| Bambus mittel | `#3F6B2A` | Hover, Linien, inaktive LEDs |
+| Kreide | `#F3F7EA` | Schrift, Symbole, Figurenkörper |
+| Bambus | `#8FC13A` | Hauptaktion (Hover `#9DCC4A`, gedrückt `#7CAB2E`) |
+| Bambus hell | `#A6D63C` | Akzent der Figuren |
+| Prüflicht | `#FFD166` | nur leuchtende LEDs |
 | Aufnahme | `#E5484D` | nur laufende Aufnahme und Löschen |
 
 Das Kamerabild selbst steht auf Schwarz. Schrift: Barlow (OFL, mitgeliefert), 15 px Grundgröße, Titel 24 bis 30 px.
@@ -42,9 +44,9 @@ Statt schwarzer Fläche die Anleitung in drei echten Schritten, daneben der gro�
 
 Darunter der Internet-Hinweis, passend zum Rechner (`wlan.internet_ueber_kabel()`):
 - Kabel: „Das Internet läuft über dein Netzwerkkabel weiter.“
-- nur WLAN: „Solange das Endoskop verbunden ist, hat dieser Computer kein Internet.“ Beim ersten Mal vor dem
+- nur WLAN: „Solange das Endoskop verbunden ist, hat dieser Computer kein Internet. Tipp: Mit einem Netzwerkkabel (LAN) läuft es weiter.“ Beim ersten Mal vor dem
   Verbinden bestätigen lassen, mit „Nicht mehr anzeigen“.
-- unbekannt: „Falls dieser Computer nur über WLAN online ist, …“
+- unbekannt: „Solange das Endoskop verbunden ist, hast du über WLAN kein Internet. Mit einem Netzwerkkabel (LAN) läuft es weiter.“
 
 ## Hilfe
 Eigene Seite: Verbinden, WLAN von Hand (Name, Passwort), Internet, „Das WLAN springt zurück“ (je System),

@@ -2,12 +2,13 @@
 import math
 import threading
 
+from PIL import Image
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QImage, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QDialog, QHBoxLayout, QLabel, QPushButton,
-                               QSizePolicy, QVBoxLayout, QWidget)
+                               QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
-from . import stil
+from . import NAME, UNTERTITEL, stil
 
 
 class Bote(QObject):
@@ -47,6 +48,12 @@ def zu_qimage(bild):
     bild = bild.convert("RGB")
     return QImage(bild.tobytes(), bild.width, bild.height, bild.width * 3,
                   QImage.Format.Format_RGB888).copy()
+
+
+def zu_pil(bild):
+    bild = bild.convertToFormat(QImage.Format.Format_RGB888)
+    return Image.frombuffer("RGB", (bild.width(), bild.height()), bytes(bild.constBits()), "raw", "RGB",
+                            bild.bytesPerLine(), 1)
 
 
 def zeit_text(sekunden):
@@ -153,7 +160,7 @@ class RundKnopf(QAbstractButton):
             for nummer in range(self.ANZAHL):
                 winkel = math.radians(nummer * 360 / self.ANZAHL - 90)
                 punkt = QPointF(mitte.x() + bahn * math.cos(winkel), mitte.y() + bahn * math.sin(winkel))
-                maler.setBrush(QColor(stil.HELL))
+                maler.setBrush(QColor(stil.LINIE))
                 maler.drawEllipse(punkt, led, led)
                 hell = self._helligkeit(nummer)
                 if hell:
@@ -165,11 +172,11 @@ class RundKnopf(QAbstractButton):
                     maler.setBrush(farbe)
                     maler.drawEllipse(punkt, led, led)
             radius = bahn - led * 2.5
-        flaeche, schrift = {"licht": (stil.LICHT, stil.TIEF), "rot": (stil.ROT, stil.KREIDE),
-                            "ruhig": (stil.HELL, stil.KREIDE)}[self.art]
+        flaeche, schrift = {"haupt": (stil.BAMBUS, stil.TIEF), "rot": (stil.ROT_FLAECHE, stil.KREIDE),
+                            "ruhig": (stil.LINIE, stil.KREIDE)}[self.art]
         if not self.isEnabled():
-            flaeche = stil.TIEF if self.gehaeuse == stil.PETROL else stil.PETROL if self.ring else "#1F4F5B"
-            schrift = "#6F9198"
+            flaeche = stil.TIEF if self.gehaeuse == stil.FLAECHE else stil.FLAECHE if self.ring else "#2C4D20"
+            schrift = stil.GESPERRT
             if self.leds == "laeuft":
                 schrift = stil.KREIDE
         farbe = QColor(flaeche)
@@ -197,6 +204,8 @@ class RundKnopf(QAbstractButton):
 class Bildflaeche(QWidget):
     """Zeigt ein Bild eingepasst auf Schwarz, dazu die Aufnahmezeit."""
     geklickt = Signal()
+    gerollt = Signal(float, object)    # Rasten des Mausrads, Punkt im Bild (0..1)
+    gezogen = Signal(object)           # Weg in Bildgrößen
 
     def __init__(self):
         super().__init__()
@@ -204,6 +213,27 @@ class Bildflaeche(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.bild = None
         self.text = self.aufnahme_text = ""
+        self._zug = None
+
+    def bildpunkt(self, stelle):
+        """Stelle im Widget -> Punkt im Bild, 0..1; None ohne Bild."""
+        r = self.bildrechteck()
+        return ((stelle.x() - r.x()) / r.width(), (stelle.y() - r.y()) / r.height()) if not r.isEmpty() else None
+
+    def wheelEvent(self, ereignis):
+        punkt = self.bildpunkt(ereignis.position())
+        if punkt and ereignis.angleDelta().y():
+            self.gerollt.emit(ereignis.angleDelta().y() / 120, tuple(min(1.0, max(0.0, p)) for p in punkt))
+
+    def mouseMoveEvent(self, ereignis):
+        if self._zug is not None and ereignis.buttons() & Qt.MouseButton.LeftButton:
+            r = self.bildrechteck()
+            weg, self._zug = ereignis.position() - self._zug, ereignis.position()
+            if not r.isEmpty():
+                self.gezogen.emit((weg.x() / r.width(), weg.y() / r.height()))
+
+    def mouseReleaseEvent(self, _ereignis):
+        self._zug = None
 
     def zeige(self, bild=None, text=""):
         self.bild, self.text = bild, text
@@ -216,17 +246,23 @@ class Bildflaeche(QWidget):
 
     def mousePressEvent(self, ereignis):
         if ereignis.button() == Qt.MouseButton.LeftButton:
+            self._zug = ereignis.position()
             self.geklickt.emit()
+
+    def bildrechteck(self):
+        """Wo das Bild in der Fläche liegt; leer ohne Bild."""
+        if self.bild is None or self.bild.isNull():
+            return QRectF()
+        groesse = QSize(self.bild.size()).scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        return QRectF((self.width() - groesse.width()) / 2, (self.height() - groesse.height()) / 2,
+                      groesse.width(), groesse.height())
 
     def paintEvent(self, _ereignis):
         maler = QPainter(self)
         maler.fillRect(self.rect(), QColor("black"))
         if self.bild is not None and not self.bild.isNull():
-            groesse = QSize(self.bild.size()).scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
             maler.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            maler.drawImage(QRectF((self.width() - groesse.width()) / 2,
-                                   (self.height() - groesse.height()) / 2,
-                                   groesse.width(), groesse.height()), self.bild)
+            maler.drawImage(self.bildrechteck(), self.bild)
         maler.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self.text:
             maler.fillRect(self.rect(), QColor(0, 0, 0, 170))
@@ -300,7 +336,7 @@ class Statusschild(QWidget):
                 for balken in range(4):
                     hoehe = 7 + balken * 4
                     maler.setPen(Qt.PenStyle.NoPen)
-                    maler.setBrush(QColor(stil.KREIDE if balken < self.stufe else stil.HELL))
+                    maler.setBrush(QColor(stil.KREIDE if balken < self.stufe else stil.LINIE))
                     maler.drawRoundedRect(QRectF(x + balken * 7, 28.5 - hoehe, 5, hoehe), 1.5, 1.5)
             else:
                 maler.setFont(stil.schrift(16, inhalt == self.warnung))
@@ -323,6 +359,27 @@ class Logo(QWidget):
         maler = QPainter(self)
         maler.setOpacity(self.deckkraft)
         stil.male_logo(maler, self.rect())
+
+
+class Marke(QWidget):
+    """Schriftzug des Programms mit Untertitel; ohne Bilddatei als Text."""
+
+    def __init__(self, breite):
+        super().__init__()
+        self.setAccessibleName(f"{NAME}. {UNTERTITEL}")
+        if stil.marke_da():
+            self.setFixedSize(breite, round(breite / stil.marke_verhaeltnis()))
+            return
+        aufbau = QVBoxLayout(self)
+        aufbau.setContentsMargins(0, 0, 0, 0)
+        aufbau.addWidget(text(NAME, "marke"))
+        aufbau.addWidget(text(UNTERTITEL, "matt"))
+
+    def paintEvent(self, _ereignis):
+        if stil.marke_da():
+            maler = QPainter(self)
+            maler.setRenderHint(QPainter.RenderHint.Antialiasing)
+            stil.male_marke(maler, self.rect().translated(-round(self.width() * 0.022), 0))   # Rand der Zeichnung
 
 
 class Symbolbild(QWidget):
@@ -356,6 +413,145 @@ class Figur(QWidget):
         maler = QPainter(self)
         maler.setRenderHint(QPainter.RenderHint.Antialiasing)
         stil.male_figur(maler, self.name, self.rect())
+
+
+class Schalter(QAbstractButton):
+    """Ein/Aus mit Figur, Wort und Schiebeschalter; darunter auf Wunsch ein kurzer Hinweis."""
+
+    def __init__(self, beschriftung, aktion, figur=None, hinweis="", schmal=False):
+        super().__init__()
+        self.setText(beschriftung)
+        self.setCheckable(True)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.figur, self.hinweis = figur, hinweis
+        self.schmal = schmal
+        self.setMinimumWidth(148 if schmal else 180)
+        self.setFixedHeight(66 if hinweis else 34 if schmal else 50)
+        self.setAccessibleDescription(hinweis)
+        self.toggled.connect(aktion)
+
+    def paintEvent(self, _ereignis):
+        maler = QPainter(self)
+        maler.setRenderHint(QPainter.RenderHint.Antialiasing)
+        maler.setOpacity(1 if self.isEnabled() else 0.45)
+        if self.underMouse() or self.hasFocus():
+            maler.setPen(QPen(QColor(stil.KREIDE if self.hasFocus() else stil.LINIE), 2))
+            maler.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 9, 9)
+        x = 8
+        if self.figur:
+            stil.male_figur(maler, self.figur, QRectF(x, (self.height() - 38) / 2, 38, 38))
+            x += 48
+        rechts = self.width() - (48 if self.schmal else 56)
+        maler.setPen(QColor(stil.KREIDE))
+        maler.setFont(stil.schrift(15 if self.schmal else 16))
+        hoehe = 30 if self.hinweis else self.height()
+        maler.drawText(QRectF(x, 6 if self.hinweis else 0, rechts - x, hoehe), Qt.AlignmentFlag.AlignVCenter,
+                       self.text())
+        if self.hinweis:
+            maler.setPen(QColor(stil.MATT))
+            maler.setFont(stil.schrift(13))
+            maler.drawText(QRectF(x, 34, self.width() - x, 22), Qt.AlignmentFlag.AlignVCenter, self.hinweis)
+        an = self.isChecked()
+        mitte = 21 if self.hinweis else self.height() / 2
+        maler.setPen(Qt.PenStyle.NoPen)
+        maler.setBrush(QColor(stil.BAMBUS if an else stil.LINIE))
+        if self.schmal:
+            maler.translate(rechts, mitte)
+            maler.scale(0.85, 0.85)
+            maler.translate(-rechts, -mitte)
+        maler.drawRoundedRect(QRectF(rechts, mitte - 12, 46, 24), 12, 12)
+        maler.setBrush(QColor(stil.TIEF if an else stil.KREIDE))
+        maler.drawEllipse(QPointF(rechts + (34 if an else 12), mitte), 8.5, 8.5)
+
+    def enterEvent(self, ereignis):
+        self.update()
+        super().enterEvent(ereignis)
+
+    leaveEvent = enterEvent
+
+
+class Schieber(QSlider):
+    """Regler mit großem Griff; Doppelklick stellt den neutralen Wert wieder her."""
+
+    def __init__(self, neutral=50, hoechst=100):
+        super().__init__(Qt.Orientation.Horizontal)
+        self.setRange(0, hoechst)
+        self.neutral = neutral
+        self.setValue(neutral)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(30)
+        self.valueChanged.connect(lambda _: self.update())
+
+    def _x(self, wert):
+        return 12 + (self.width() - 24) * wert / self.maximum()
+
+    def _setzen(self, x):
+        wert = round((x - 12) / max(1, self.width() - 24) * self.maximum())
+        if abs(wert - self.neutral) <= 2:
+            wert = self.neutral        # rastet beim neutralen Wert ein
+        self.setValue(wert)
+
+    def mousePressEvent(self, ereignis):
+        if ereignis.button() == Qt.MouseButton.LeftButton:
+            self._setzen(ereignis.position().x())
+
+    def mouseMoveEvent(self, ereignis):
+        if ereignis.buttons() & Qt.MouseButton.LeftButton:
+            self._setzen(ereignis.position().x())
+
+    def mouseReleaseEvent(self, _ereignis):
+        pass
+
+    def mouseDoubleClickEvent(self, _ereignis):
+        self.setValue(self.neutral)
+
+    def wheelEvent(self, ereignis):
+        ereignis.ignore()              # sonst verstellt Rollen im Seitenfeld den Wert
+
+    def paintEvent(self, _ereignis):
+        maler = QPainter(self)
+        maler.setRenderHint(QPainter.RenderHint.Antialiasing)
+        maler.setOpacity(1 if self.isEnabled() else 0.4)
+        maler.setPen(Qt.PenStyle.NoPen)
+        mitte = self.height() / 2
+        maler.setBrush(QColor(stil.LINIE))
+        maler.drawRoundedRect(QRectF(12, mitte - 3, self.width() - 24, 6), 3, 3)
+        von, bis = sorted((self._x(self.neutral), self._x(self.value())))
+        maler.setBrush(QColor(stil.BAMBUS))
+        maler.drawRoundedRect(QRectF(von, mitte - 3, bis - von, 6), 3, 3)
+        if 0 < self.neutral < self.maximum():
+            maler.drawRoundedRect(QRectF(self._x(self.neutral) - 1, mitte - 8, 2, 16), 1, 1)
+        maler.setBrush(QColor(stil.KREIDE))
+        if self.hasFocus():
+            maler.setPen(QPen(QColor(stil.BAMBUS), 3))
+        maler.drawEllipse(QPointF(self._x(self.value()), mitte), 10, 10)
+
+
+class Regler(QWidget):
+    """Beschriftung über einem Schieber."""
+    geaendert = Signal()
+
+    def __init__(self, beschriftung, neutral=50):
+        super().__init__()
+        self.schieber = Schieber(neutral)
+        self.schieber.setAccessibleName(beschriftung)
+        self.schieber.valueChanged.connect(lambda _: self.geaendert.emit())
+        aufbau = QVBoxLayout(self)
+        aufbau.setContentsMargins(8, 4, 8, 0)
+        aufbau.setSpacing(0)
+        name = text(beschriftung, umbruch=False)
+        name.setFont(stil.schrift(16))
+        aufbau.addWidget(name)
+        aufbau.addWidget(self.schieber)
+
+    @property
+    def wert(self):
+        return self.schieber.value()
+
+    def setze(self, wert):
+        self.schieber.setValue(wert)
 
 
 class Dialog(QDialog):

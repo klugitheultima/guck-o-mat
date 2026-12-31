@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <circle cx="17" cy="31" r="8" fill="#EDF4F2"/>
-  <path d="M20 46 33 54 47 38M20 46 9 57 13 69M20 46 21 67 33 76 34 93M21 67 14 81 5 91" fill="none" stroke="#EDF4F2" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M66 48C84 44 96 55 95 69 93 85 80 93 67 91 50 89 43 72 52 59" fill="none" stroke="#7CC5BD" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M53 55 49.4 44.1 56 8.7 66.8 10.7 60.2 46.1Z" fill="none" stroke="#EDF4F2" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M54.5 17 65.3 19" fill="none" stroke="#EDF4F2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="71" cy="69" r="5.5" fill="#7CC5BD"/>
+  <circle cx="17" cy="31" r="8" fill="#F3F7EA"/>
+  <path d="M20 46 33 54 47 38M20 46 9 57 13 69M20 46 21 67 33 76 34 93M21 67 14 81 5 91" fill="none" stroke="#F3F7EA" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M66 48C84 44 96 55 95 69 93 85 80 93 67 91 50 89 43 72 52 59" fill="none" stroke="#A6D63C" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M53 55 49.4 44.1 56 8.7 66.8 10.7 60.2 46.1Z" fill="none" stroke="#F3F7EA" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M54.5 17 65.3 19" fill="none" stroke="#F3F7EA" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="71" cy="69" r="5.5" fill="#A6D63C"/>
 </svg>

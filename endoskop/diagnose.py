@@ -9,6 +9,7 @@ import sys
 import time
 
 from . import kamera, protokolle, wlan
+from .griff import Griff
 
 TCP_PORTS = (80, 81, 443, 554, 7060, 7070, 8080, 8081, 8192, 36299)
 UDP_GRUESSE = tuple((port, protokolle.WIFIVIEW_START) for port in (8030, 8031, 8032))
@@ -53,6 +54,21 @@ def _messen(familie, bilder, dauer=3.0):
     return anzahl / vergangen, groesse // max(1, anzahl)
 
 
+def griff_bericht(ip, geraet, dauer=8.0):
+    """Hört auf die Tasten am Griff; gesendet wird nur die Informationsabfrage aus griff.py."""
+    tasten = []
+    griff = Griff(tasten.append, ip=ip, interface=geraet)
+    griff.start()
+    time.sleep(dauer)
+    bereit = griff.empfangsbereit
+    griff.stop()
+    if not bereit:
+        return ["Griff: UDP-Port 20000 ist belegt. Läuft das Endoskop-Programm noch?"]
+    return [f"Modell: {griff.modell or 'keine Antwort'}", f"Tasten: {', '.join(tasten) or 'keine empfangen'}",
+            "Akku: " + ("{} {}".format(*griff.akku) if griff.akku else "keine Meldung"),
+            "Unbekannte Nachrichten: " + (", ".join(griff.unbekannt) or "keine")]
+
+
 def _eigene_ip(netz, ip):
     with netz.udp() as sock:
         try:
@@ -83,6 +99,9 @@ def bericht(ip=None, interface=None):
         rate, mittel = _messen(familie, bilder)
         familie.schliessen()
         zeilen += [f"Erkannt: {familie.titel}", f"Bild: {breite}x{hoehe}, {rate:.1f} Bilder/s, im Mittel {mittel} Byte"]
+        if isinstance(familie, protokolle.RohTcp):
+            print("Bitte jetzt nacheinander die Tasten am Griff drücken (8 Sekunden) …", file=sys.stderr)
+            zeilen += griff_bericht(familie.ip, geraet)
     else:
         zeilen.append("Erkannt: keine Familie")
         for familie in versucht:

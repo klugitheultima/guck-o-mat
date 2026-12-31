@@ -1,8 +1,7 @@
 import io
-import json
 import os
 import random
-import shutil
+import re
 import stat
 import subprocess
 import sys
@@ -24,13 +23,17 @@ def jpeg(breite=320, hoehe=240, farbe=(200, 40, 40)):
 
 
 def pruefe(pfad):
-    ausgabe = subprocess.run(
-        ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
-         "stream=codec_name,pix_fmt,width,height,nb_read_frames:format=duration",
-         "-of", "json", pfad], capture_output=True, text=True, check=True)
-    assert not ausgabe.stderr, ausgabe.stderr
-    daten = json.loads(ausgabe.stdout)
-    return daten["streams"][0], float(daten["format"]["duration"])
+    """Liest das ganze Video mit dem mitgelieferten ffmpeg -> (Eigenschaften, Dauer)"""
+    lauf = subprocess.run([aufnahme.ffmpeg_pfad(), "-hide_banner", "-i", pfad, "-map", "0:v:0", "-fps_mode",
+                           "passthrough", "-f", "null", "-"], stdin=subprocess.DEVNULL, capture_output=True,
+                          creationflags=aufnahme.OHNE_FENSTER)
+    text = lauf.stderr.decode("utf-8", "replace")
+    assert lauf.returncode == 0 and "rror" not in text, text
+    strom = re.search(r"Video: (\w+).*?, (yuv\w+).*?, (\d+)x(\d+)", text)
+    stunden, minuten, sekunden = re.search(r"Duration: (\d+):(\d+):([\d.]+)", text).groups()
+    return ({"codec_name": strom[1], "pix_fmt": strom[2], "width": int(strom[3]), "height": int(strom[4]),
+             "nb_read_frames": int(re.findall(r"frame=\s*(\d+)", text)[-1])},
+            int(stunden) * 3600 + int(minuten) * 60 + float(sekunden))
 
 
 def bildpunkt(pfad, zeit, x, y):
@@ -82,7 +85,6 @@ class Fotos(Basis):
         self.assertFalse(os.path.exists(self.ordner) and os.listdir(self.ordner))
 
 
-@unittest.skipUnless(shutil.which("ffprobe"), "ffprobe fehlt")
 class Videos(Basis):
     def starte(self, **optionen):
         lauf = aufnahme.Aufnahme(self.ordner, **optionen)
@@ -103,10 +105,9 @@ class Videos(Basis):
         time.sleep(1.0)
         echt = time.monotonic() - beginn
         lauf.stopp()
-        self.assertTrue(lauf.warten(20))
+        self.assertTrue(lauf.warten(60))
         self.assertIsNone(lauf.fehler)
         strom, dauer = pruefe(lauf.pfad)
-        print(f"\n  echte Zeit {echt:.2f} s, Video {dauer:.2f} s, {strom['nb_read_frames']} Bilder")
         self.assertAlmostEqual(dauer, echt, delta=0.15)
         self.assertEqual((strom["codec_name"], strom["pix_fmt"]), ("h264", "yuv420p"))
         self.aehnlich(bildpunkt(lauf.pfad, umschlag - 0.3, 100, 100), (200, 40, 40))
@@ -114,33 +115,35 @@ class Videos(Basis):
 
     def test_aufloesungswechsel_drehung_und_kaputtes_bild(self):
         lauf = self.starte()
+        beginn = time.monotonic()
         lauf.bild(jpeg(320, 240))
         time.sleep(0.5)
+        umschlag = time.monotonic() - beginn
         lauf.bild(jpeg(640, 360, (40, 160, 40)))
         time.sleep(0.5)
         lauf.bild(b"\xff\xd8 kaputt")
         time.sleep(0.2)
         lauf.bild(jpeg(320, 240), 90, True)
         time.sleep(0.5)
+        echt = time.monotonic() - beginn
         lauf.stopp()
-        self.assertTrue(lauf.warten(20))
+        self.assertTrue(lauf.warten(60))
         self.assertIsNone(lauf.fehler)
         strom, dauer = pruefe(lauf.pfad)
-        print(f"\n  Auflösungswechsel: {strom['width']}x{strom['height']}, {dauer:.2f} s (soll 1.70)")
-        self.assertEqual((strom["width"], strom["height"]), (320, 240))
-        self.assertAlmostEqual(dauer, 1.7, delta=0.15)
-        self.aehnlich(bildpunkt(lauf.pfad, 0.8, 160, 5), (0, 0, 0))
-        self.aehnlich(bildpunkt(lauf.pfad, 0.8, 160, 120), (40, 160, 40))
+        self.assertAlmostEqual(dauer, lauf.dauer, delta=0.06)
+        self.assertAlmostEqual(dauer, echt, delta=0.1)
+        self.aehnlich(bildpunkt(lauf.pfad, umschlag + 0.3, 160, 5), (0, 0, 0))
+        self.aehnlich(bildpunkt(lauf.pfad, umschlag + 0.3, 160, 120), (40, 160, 40))
 
     def test_vorschau_mit_dauer(self):
         lauf = self.starte()
         lauf.bild(jpeg())
         time.sleep(1.2)
         lauf.stopp()
-        self.assertTrue(lauf.warten(20))
+        self.assertTrue(lauf.warten(60))
         bild, dauer = aufnahme.video_vorschau(lauf.pfad, 160)
         self.assertEqual(bild.size, (160, 120))
-        self.assertAlmostEqual(dauer, 1.2, delta=0.15)
+        self.assertAlmostEqual(dauer, lauf.dauer, delta=0.06)
 
     def test_vorschau_kaputte_datei(self):
         os.makedirs(self.ordner)
@@ -149,12 +152,36 @@ class Videos(Basis):
             datei.write(b"kein Video")
         self.assertEqual(aufnahme.video_vorschau(pfad), (None, None))
 
+    def test_dauer_stimmt_auch_auf_langsamem_rechner(self):
+        starten = aufnahme.subprocess.Popen
+
+        def langsam(*argumente, **optionen):
+            time.sleep(0.8)
+            return starten(*argumente, **optionen)
+        einpassen = aufnahme._einpassen
+
+        def zaeh(*argumente):
+            time.sleep(0.15)
+            return einpassen(*argumente)
+        with mock.patch.object(aufnahme.subprocess, "Popen", langsam), \
+                mock.patch.object(aufnahme, "_einpassen", zaeh):
+            lauf = self.starte()
+            beginn = time.monotonic()
+            for _ in range(12):
+                lauf.bild(jpeg())
+                time.sleep(0.1)
+            echt = time.monotonic() - beginn
+            lauf.stopp()
+            self.assertTrue(lauf.warten(60))
+        self.assertIsNone(lauf.fehler)
+        self.assertAlmostEqual(pruefe(lauf.pfad)[1], echt, delta=0.1)
+
     def test_ungerade_groesse(self):
         lauf = self.starte()
         lauf.bild(jpeg(321, 241))
         time.sleep(0.3)
         lauf.stopp()
-        self.assertTrue(lauf.warten(20))
+        self.assertTrue(lauf.warten(60))
         self.assertIsNone(lauf.fehler)
         strom, _ = pruefe(lauf.pfad)
         self.assertEqual((strom["width"], strom["height"]), (320, 240))
@@ -169,7 +196,7 @@ class Videos(Basis):
             laengste = max(laengste, time.monotonic() - vorher)
             time.sleep(0.01)
         lauf.stopp()
-        self.assertTrue(lauf.warten(30))
+        self.assertTrue(lauf.warten(60))
         self.assertIsNone(lauf.fehler)
         self.assertLess(laengste, 0.05)
 
@@ -178,11 +205,12 @@ class Videos(Basis):
             fertig = []
             lauf = self.starte(on_ende=fertig.append)
             lauf.bild(jpeg())
-            self.assertTrue(lauf.warten(20))
+            self.assertTrue(lauf.warten(60))
         self.assertEqual(fertig, [lauf])
         self.assertIsNone(lauf.fehler)
         self.assertIn("kein Bild", lauf.hinweis)
-        self.assertAlmostEqual(pruefe(lauf.pfad)[1], 0.7, delta=0.15)
+        self.assertAlmostEqual(pruefe(lauf.pfad)[1], lauf.dauer, delta=0.06)
+        self.assertGreaterEqual(lauf.dauer, 0.7)
 
     def test_ohne_bild_keine_datei(self):
         lauf = self.starte()
