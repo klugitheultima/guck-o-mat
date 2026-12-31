@@ -1,3 +1,10 @@
+Endoskop am Computer, ganz ohne App: Livebild, Fotos, Videos, Nachbearbeitung und Markierungen.
+Entwickelt für das KS Tools 550.7560.
+
+**Stand der Tests:** Unter Linux Mint mit echter Kamera im Einsatz. Die Pakete für Windows und macOS
+bestehen die automatischen Prüfungen, wurden aber noch nicht mit einer echten Kamera getestet.
+Rückmeldungen gern als Issue.
+
 ## Hinweise zum ersten Start
 
 Die Windows- und macOS-Pakete sind nicht signiert, weil Zertifikate jährlich Geld kosten. Beide Systeme
