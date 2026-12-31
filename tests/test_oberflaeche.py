@@ -381,14 +381,17 @@ class Bild(Basis):
                 self.pfad = pfad
 
             def moveToTrash(self):
-                os.unlink(self.pfad)
+                try:
+                    os.unlink(self.pfad)
+                except PermissionError:     # Windows: Vorschau liest noch, wie beim echten Papierkorb
+                    return False
                 return True
         with mock.patch.object(galerie, "QFile", Datei):
             self.antworten = [2, 1]
             g.betrachter.loeschen()
             self.assertEqual(len(os.listdir(self.fotos)), 2)
             g.betrachter.loeschen()    # nur das Original
-            self.assertEqual(os.listdir(self.fotos), [namen[1]])
+            self.warte(lambda: os.listdir(self.fotos) == [namen[1]])
 
     def test_fehler_beim_rechnen_laesst_das_original(self):
         def kaputt(*_):
@@ -862,7 +865,10 @@ class Markieren(Basis):
                 self.pfad = pfad
 
             def moveToTrash(self):
-                os.unlink(self.pfad)
+                try:
+                    os.unlink(self.pfad)
+                except PermissionError:     # Windows: Vorschau liest noch, wie beim echten Papierkorb
+                    return False
                 return True
         self.oeffne(self.foto)
         self.assertEqual(len(self.feld.marken), 3)
@@ -870,7 +876,7 @@ class Markieren(Basis):
         with mock.patch.object(galerie, "QFile", Datei):
             self.antworten = [0]
             self.f.galerie.betrachter.loeschen()
-        self.assertEqual(sorted(os.listdir(self.fotos)), [os.path.basename(neu)])     # auch die Beidatei ist weg
+            self.warte(lambda: os.listdir(self.fotos) == [os.path.basename(neu)])     # auch die Beidatei ist weg
 
     def test_esc_beendet_erst_zeichnen_und_schreiben(self):
         self.oeffne(self.foto)
