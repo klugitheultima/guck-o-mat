@@ -1,0 +1,83 @@
+"""Prüft ein fertiges Paket ohne Kamera: Testbild, Foto und Video über die echte Oberfläche."""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+
+def _warte(app, bedingung, sekunden, was):
+    ende = time.monotonic() + sekunden
+    while not bedingung():
+        if time.monotonic() > ende:
+            raise RuntimeError(f"Zeit abgelaufen: {was}")
+        app.processEvents()
+        time.sleep(0.01)
+
+
+def _pruefen(ordner):
+    from PIL import Image
+    from .app import Fenster, programm
+    from .aufnahme import OHNE_FENSTER, ffmpeg_pfad
+
+    app = programm()
+    fotos, videos = os.path.join(ordner, "Fotos"), os.path.join(ordner, "Videos")
+    fenster = Fenster(test=True, foto_ordner=fotos, video_ordner=videos)
+    # Dialoge würden ohne Benutzer ewig warten.
+    meldungen = []
+    fenster._fehler = lambda text: meldungen.append(str(text))
+    fenster.show()
+    try:
+        fenster.verbinden_umschalten()
+        _warte(app, lambda: fenster.bild_da, 15, "Testbild")
+        print("Testbild: in Ordnung")
+
+        fenster.foto()
+        _warte(app, lambda: meldungen or "Foto gespeichert" in fenster.meldung.text(), 10, "Foto")
+        if meldungen:
+            raise RuntimeError(meldungen[0])
+        foto = os.path.join(fotos, os.listdir(fotos)[0])
+        with Image.open(foto) as bild:
+            bild.load()
+            print(f"Foto: in Ordnung ({bild.width}x{bild.height})")
+
+        fenster.aufnahme_umschalten()
+        aufnahme = fenster.aufnahme
+        if aufnahme is None:
+            raise RuntimeError(meldungen[0] if meldungen else "Aufnahme startet nicht")
+        _warte(app, lambda: aufnahme.dauer >= 3 or aufnahme.fehler, 20, "Aufnahme")
+        fenster.aufnahme_umschalten()
+        _warte(app, lambda: aufnahme not in fenster.aufnahmen_offen, 40, "Video speichern")
+        if aufnahme.fehler:
+            raise RuntimeError(aufnahme.fehler)
+        ergebnis = subprocess.run([ffmpeg_pfad(), "-hide_banner", "-i", aufnahme.pfad, "-f", "null", "-"],
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=60,
+                                  creationflags=OHNE_FENSTER)
+        laenge = re.search(r"Duration: (\d+):(\d+):([\d.]+)", ergebnis.stderr)
+        if ergebnis.returncode or not laenge:
+            raise RuntimeError("Video nicht lesbar:\n" + ergebnis.stderr[-1000:])
+        sekunden = int(laenge[1]) * 3600 + int(laenge[2]) * 60 + float(laenge[3])
+        if abs(sekunden - aufnahme.dauer) > 0.3:
+            raise RuntimeError(f"Video {sekunden:.2f} s statt {aufnahme.dauer:.2f} s")
+        print(f"Video: in Ordnung ({sekunden:.2f} s, echte Zeit {aufnahme.dauer:.2f} s)")
+    finally:
+        fenster.close()
+        _warte(app, lambda: fenster.fertig, 40, "Beenden")
+
+
+def selbsttest():
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY")
+                                                 or os.environ.get("WAYLAND_DISPLAY")):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as ordner:
+            _pruefen(ordner)
+    except Exception:
+        traceback.print_exc()
+        print("Selbsttest FEHLGESCHLAGEN")
+        return 1
+    print("Selbsttest bestanden")
+    return 0

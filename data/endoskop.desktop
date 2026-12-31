@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Endoskop
+GenericName=WLAN-Endoskop
+Comment=Bild eines WLAN-Endoskops ansehen, fotografieren und filmen
+Exec=endoskop
+Icon=endoskop
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=Endoskop;Kamera;KS Tools;Inspektion;
+StartupWMClass=endoskop
