@@ -51,9 +51,10 @@ QPushButton[art="filter"]:hover {{ background: {FLAECHE}; }}
 QPushButton[art="filter"]:checked {{ background: {LINIE}; font-weight: 600; }}
 QPushButton[art="filter"]:focus, QPushButton[art="haupt"]:focus, QPushButton[art="rot"]:focus {{ border-color: {KREIDE}; }}
 QPushButton[art="vorgabe"] {{ background: {TIEF}; padding: 0 6px; min-height: 56px; }}
-QPushButton[art="vorgabe"]:hover {{ background: {LINIE}; }}
-QPushButton[art="vorgabe"]:checked {{ background: {LINIE}; border-color: {BAMBUS}; font-weight: 600; }}
-QPushButton[art="vorgabe"]:focus {{ border-color: {KREIDE}; }}
+QPushButton[art="werkzeug"] {{ background: {TIEF}; padding: 0 4px; min-height: 44px; }}
+QPushButton[art="vorgabe"]:hover, QPushButton[art="werkzeug"]:hover {{ background: {LINIE}; }}
+QPushButton[art="vorgabe"]:checked, QPushButton[art="werkzeug"]:checked {{ background: {LINIE}; border-color: {BAMBUS}; font-weight: 600; }}
+QPushButton[art="vorgabe"]:focus, QPushButton[art="werkzeug"]:focus {{ border-color: {KREIDE}; }}
 QPushButton[art="schiene"]:checked {{ background: {LINIE}; }}
 QLineEdit, QPlainTextEdit {{ background: {FLAECHE}; border: 2px solid {LINIE}; border-radius: 8px;
     padding: 6px 10px; selection-background-color: {BAMBUS}; selection-color: {TIEF}; }}
@@ -61,6 +62,10 @@ QLineEdit {{ min-height: 32px; font-size: 16px; }}
 QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {KREIDE}; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QListWidget#netze, QListWidget#themen {{ font-size: 16px; }}
+QListWidget#marken {{ font-size: 16px; min-height: 76px; }}
+QListWidget#marken::item {{ min-height: 38px; padding-left: 4px; border-radius: 8px; }}
+QListWidget#marken::item:hover {{ background: {TIEF}; }}
+QListWidget#marken::item:selected {{ background: {LINIE}; color: {KREIDE}; }}
 QListWidget#netze {{ background: {FLAECHE}; border-radius: 8px; padding: 4px; }}
 QListWidget#netze::item, QListWidget#themen::item {{ min-height: 44px; padding-left: 12px; border-radius: 8px;
     border: 2px solid transparent; }}
@@ -202,6 +207,20 @@ def symbol(name, farbe=KREIDE):
             male_symbol(maler, name, ton, QRectF(0, 0, pixel, pixel))
             maler.end()
             ergebnis.addPixmap(bild, modus)
+    return ergebnis
+
+
+def farbsymbol(farbe):
+    bild = QPixmap(32, 32)
+    bild.fill(Qt.GlobalColor.transparent)
+    maler = QPainter(bild)
+    maler.setRenderHint(QPainter.RenderHint.Antialiasing)
+    maler.setPen(QColor(TIEF))
+    maler.setBrush(QColor(farbe))
+    maler.drawEllipse(5, 5, 22, 22)
+    maler.end()
+    ergebnis = QIcon(bild)
+    ergebnis.addPixmap(bild, QIcon.Mode.Selected)      # sonst färbt Qt die Farbe in der Auswahl um
     return ergebnis
 
 

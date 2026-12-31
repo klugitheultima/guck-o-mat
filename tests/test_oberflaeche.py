@@ -1,6 +1,7 @@
 """Oberfläche mit nachgemachtem WLAN; das echte WLAN und die Kamera bleiben unberührt."""
 import io
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -13,15 +14,16 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
     from PySide6.QtTest import QTest
 except ImportError as fehler:
     raise unittest.SkipTest(f"PySide6 fehlt: {fehler}")
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 from endoskop import app as app_modul
-from endoskop import aufnahme, galerie, wlan
+from endoskop import aufnahme, galerie, markierungen, wlan
 from endoskop import werkbank as bank_modul
 from endoskop.bildfeld import NEUTRAL
 from endoskop.markierungen import zurueckrechnen
@@ -759,6 +761,194 @@ class GalerieTest(Basis):
         self.assertEqual(self.dialoge, [])
         self.assertTrue(bank.k_speichern.isVisible())
         self.assertEqual(len(os.listdir(self.videos)), 1)
+
+
+class Markieren(Basis):
+    """Das Video zeigt ein Muster, das je Bild um einen Bildpunkt nach rechts wandert."""
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        ordner = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(ordner.cleanup)
+        cls.video_vorlage = os.path.join(ordner.name, "muster.mp4")
+        zufall = random.Random(4)
+        muster = Image.new("RGB", (400, 240), (120, 100, 90))
+        stift = ImageDraw.Draw(muster)
+        for _ in range(260):
+            x, y, r = zufall.randrange(400), zufall.randrange(240), zufall.randrange(3, 12)
+            stift.ellipse((x - r, y - r, x + r, y + r), fill=(zufall.randrange(60, 200),) * 3)
+        cls.muster = muster
+        roh = b"".join(muster.crop((60 - n, 0, 380 - n, 240)).tobytes() for n in range(45))
+        subprocess.run([aufnahme.ffmpeg_pfad(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "320x240",
+                        "-framerate", "30", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", cls.video_vorlage],
+                       input=roh, check=True, creationflags=aufnahme.OHNE_FENSTER)
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(self.fotos)
+        os.makedirs(self.videos)
+        self.foto = os.path.join(self.fotos, "Endoskop_2026-12-31_14-00-00.jpg")
+        self.muster.crop((0, 0, 320, 240)).save(self.foto, quality=95)
+        self.video = os.path.join(self.videos, "Endoskop_2026-12-31_13-16-00.mp4")
+        shutil.copyfile(self.video_vorlage, self.video)
+        self.f = self.fenster(test=True)
+        self.f.zeige_galerie()
+        self.bank, self.feld = self.f.galerie.werkbank, self.f.galerie.werkbank.marken
+
+    def oeffne(self, pfad):
+        self.f.galerie.zeige_datei(pfad)
+        self.f.galerie.betrachter.k_markieren.click()
+        self.warte(lambda: self.bank.roh is not None)
+        self.app.processEvents()
+
+    def stelle(self, x, y):
+        r = self.bank.flaeche.bildrechteck()
+        return QPoint(round(r.x() + x * r.width()), round(r.y() + y * r.height()))
+
+    def ziehe(self, *punkte):
+        f, links = self.bank.flaeche, Qt.MouseButton.LeftButton
+        QTest.mousePress(f, links, pos=self.stelle(*punkte[0]))
+        for punkt in punkte[1:]:
+            ereignis = QMouseEvent(QEvent.Type.MouseMove, QPointF(self.stelle(*punkt)),
+                                   QPointF(f.mapToGlobal(self.stelle(*punkt))), links, links,
+                                   Qt.KeyboardModifier.NoModifier)
+            self.app.sendEvent(f, ereignis)
+        QTest.mouseRelease(f, links, pos=self.stelle(*punkte[-1]))
+
+    def zeichne(self, art, *punkte, text=""):
+        self.feld.werkzeuge[art].click()
+        self.ziehe(*punkte)
+        self.assertTrue(self.feld.schreibt)
+        QTest.keyClicks(self.feld.eingabe, text)
+        QTest.keyClick(self.feld.eingabe, Qt.Key.Key_Return)
+        self.app.processEvents()
+        self.assertFalse(self.feld.schreibt)
+
+    def test_foto_zeichnen_aendern_speichern(self):
+        with open(self.foto, "rb") as datei:
+            vorher = datei.read()
+        self.oeffne(self.foto)
+        self.assertFalse(self.bank.k_speichern.isEnabled())
+        self.zeichne("kreis", (0.5, 0.5), (0.62, 0.5), text="Riss am Rand")
+        self.zeichne("punkt", (0.2, 0.3), text="Rost")
+        self.zeichne("frei", (0.7, 0.7), (0.8, 0.7), (0.8, 0.85), (0.7, 0.85))
+        self.assertEqual([m.text for m in self.feld.marken], ["Riss am Rand", "Rost", ""])
+        self.assertEqual(len({m.farbe for m in self.feld.marken}), 3)
+        kreis = self.feld.marken[0]
+        self.assertAlmostEqual(kreis.punkte[0][0], 0.5, delta=0.01)
+        self.ziehe((0.5, 0.5), (0.4, 0.4))
+        self.assertAlmostEqual(kreis.punkte[0][0], 0.4, delta=0.01)
+        self.feld.farben[6].click()
+        self.assertEqual(kreis.farbe, 6)
+        QTest.keyClick(self.f, Qt.Key.Key_Delete)
+        self.assertEqual(len(self.feld.marken), 2)
+        for _ in range(3):             # Löschen, Farbe, Verschieben
+            self.feld.k_undo.click()
+        self.assertEqual(len(self.feld.marken), 3)
+        self.assertAlmostEqual(self.feld.marken[0].punkte[0][0], 0.5, delta=0.01)
+        self.assertEqual(self.feld.marken[0].farbe, 0)
+        self.assertEqual(len(markierungen.laden(self.foto)), 3)     # liegt schon neben dem Foto
+        self.bank.k_speichern.click()
+        self.warte(lambda: self.f.galerie.im_betrachter)
+        neu = self.f.galerie.betrachter.pfad
+        self.assertTrue(neu.endswith("14-00-00_markiert.jpg"))
+        with Image.open(neu) as bild, Image.open(self.foto) as alt:
+            self.assertIsNotNone(ImageChops.difference(bild.convert("RGB"), alt.convert("RGB")).getbbox())
+        with open(self.foto, "rb") as datei:
+            self.assertEqual(datei.read(), vorher)
+
+        class Datei:
+            def __init__(self, pfad):
+                self.pfad = pfad
+
+            def moveToTrash(self):
+                os.unlink(self.pfad)
+                return True
+        self.oeffne(self.foto)
+        self.assertEqual(len(self.feld.marken), 3)
+        self.bank.schliessen()
+        with mock.patch.object(galerie, "QFile", Datei):
+            self.antworten = [0]
+            self.f.galerie.betrachter.loeschen()
+        self.assertEqual(sorted(os.listdir(self.fotos)), [os.path.basename(neu)])     # auch die Beidatei ist weg
+
+    def test_esc_beendet_erst_zeichnen_und_schreiben(self):
+        self.oeffne(self.foto)
+        self.feld.werkzeuge["punkt"].click()
+        QTest.keyClick(self.f, Qt.Key.Key_Escape)
+        self.assertIsNone(self.feld.werkzeug)
+        self.assertTrue(self.f.galerie.in_werkbank)
+        self.feld.werkzeuge["punkt"].click()
+        self.ziehe((0.5, 0.5))
+        QTest.keyClick(self.f, Qt.Key.Key_Escape)
+        self.assertFalse(self.feld.schreibt)
+        self.assertTrue(self.f.galerie.in_werkbank)
+        QTest.keyClick(self.f, Qt.Key.Key_Escape)
+        self.assertFalse(self.f.galerie.in_werkbank)
+
+    def test_hoechstens_zehn(self):
+        self.oeffne(self.foto)
+        for n in range(10):
+            self.zeichne("punkt", (0.05 + n * 0.09, 0.5))
+        self.assertFalse(self.feld.werkzeuge["punkt"].isEnabled())
+        self.assertIn("Mehr als 10", self.feld.hinweis.text())
+
+    def test_video_verfolgen_korrigieren_und_geglaettet_speichern(self):
+        self.oeffne(self.video)
+        self.zeichne("kreis", (0.4, 0.5), (0.48, 0.5), text="Riss")
+        self.assertTrue(self.feld.k_verfolgen.isEnabled())
+        self.feld.k_verfolgen.click()
+        self.warte(lambda: self.bank.abbruch is None)
+        self.assertEqual(self.dialoge, [])
+        self.assertFalse(self.feld.k_verfolgen.isEnabled())
+        self.assertEqual(self.feld.meldung, "")
+        self.assertTrue(self.bank.streifen.bereiche[1])
+        self.bank.player.pause()
+        m = self.feld.marken[0]
+        self.bank.player.springe(1.0)
+        self.warte(lambda: abs(self.feld.zeit - 1.0) < 0.02)
+        (_, lage), = self.feld.sichtbare()
+        self.assertAlmostEqual(lage.x, 0.4 + 30 / 320, delta=0.03)       # wandert mit
+        self.ziehe((lage.x, 0.5), (lage.x, 0.6))
+        self.assertEqual(len(m.anker), 1)
+        self.assertTrue(self.feld.veraltet)
+        self.feld.k_undo.click()
+        self.assertFalse(self.feld.veraltet)
+
+        self.bank.farbe.glaetten.setChecked(True)
+        self.assertEqual(self.bank.k_speichern.text(), "Mit Markierungen speichern")
+        self.bank.k_speichern.click()
+        self.warte(lambda: self.bank.abbruch is None)
+        self.assertEqual(self.dialoge, [])
+        neu = self.f.galerie.betrachter.pfad
+        self.assertTrue(neu.endswith("_bearbeitet.mp4"))
+        self.assertAlmostEqual(aufnahme.video_vorschau(neu)[1], 1.5, delta=0.05)
+        self.f.galerie.anhalten()
+
+        def gelb(sekunden):
+            """Schwerpunkt der gelben Linie im gespeicherten Video"""
+            roh = subprocess.run([aufnahme.ffmpeg_pfad(), "-v", "error", "-i", neu, "-ss", str(sekunden), "-frames:v",
+                                  "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+            stellen = [i // 3 % 320 for i in range(0, len(roh), 3)
+                       if roh[i] > 150 and roh[i + 1] > 150 and roh[i + 2] < 90 and i // 960 > 100 and i // 960 < 140]
+            self.assertGreater(len(stellen), 20)
+            return sum(stellen) / len(stellen)
+        self.assertGreater(gelb(1.2), gelb(0.1) + 3)
+
+    def test_nicht_verfolgbare_stelle_wird_verstaendlich_gemeldet(self):
+        self.oeffne(self.video)
+        self.zeichne("punkt", (0.5, 0.5), text="Rost")
+
+        class Nichts:
+            aktuell = staticmethod(lambda m: True)
+            sichtbarer_anteil = staticmethod(lambda id_: 0.0)
+            bereiche_sichtbar = staticmethod(lambda id_: [])
+            lagen = staticmethod(lambda zeit, m: {})
+            speichern = staticmethod(lambda pfad: None)
+        with mock.patch.object(bank_modul, "verfolgen", lambda *_: Nichts()):
+            self.feld.k_verfolgen.click()
+            self.warte(lambda: self.bank.abbruch is None)
+        self.assertIn("„Rost“ ließ sich nicht verfolgen", self.feld.hinweis.text())
 
 
 if __name__ == "__main__":

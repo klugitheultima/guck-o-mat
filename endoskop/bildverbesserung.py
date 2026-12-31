@@ -201,8 +201,11 @@ class Verbesserer:
         else:
             self._mittel = None
 
+        signal = None
+        if details or kontrast > 0:
+            y, cb, cr, signal = self._beruhigen(y, cb, cr)
         y_alt = y
-        y = self._tonwerte(y, cb, cr, helligkeit, kontrast, details, neu)
+        y = self._tonwerte(y, cb, cr, helligkeit, kontrast, details, neu, signal)
         if schaerfe and self.sparstufe < 2:
             y = self._schaerfen(y, schaerfe)
 
@@ -216,6 +219,8 @@ class Verbesserer:
         faktor = np.clip(nachher, 0, 255) / np.maximum(vorher, 8)
         np.minimum(faktor, 2.5, out=faktor)   # sonst wird Farbrauschen in Schatten bunt
         faktor *= farbe
+        if signal is not None:
+            faktor *= 0.3 + 0.7 * _groesse(signal, cbr, ch)     # Farbe im Schwarzen ist nur Rauschen
         cb, cr = (_groesse(c * faktor, breite, hoehe) for c in (cb, cr))
         return als_bild(y, cb, cr)
 
@@ -256,11 +261,15 @@ class Verbesserer:
         streuung -= mittel * mittel
         grenze = _sigma(mittel)
         grenze *= grenze
-        grenze *= 3.0 * staerke / np.sqrt(anzahl)
-        a = np.maximum(streuung, 0)
-        a /= a + grenze + 1e-3
-        b = mittel * (1 - a)
-        y = _kasten(a, 1) * y + _kasten(b, 1)
+        grenze *= 3.0 * staerke
+        grenze /= cv2.sqrt(anzahl)
+        a = cv2.max(streuung, 0)
+        grenze += a
+        grenze += 1e-3
+        a /= grenze
+        mittel -= cv2.multiply(mittel, a)
+        y = cv2.multiply(_kasten(a, 1), y)
+        y += _kasten(mittel, 1)
         farbe = []
         for c in (cb, cr):
             m = _kasten(c, 2)
@@ -268,6 +277,35 @@ class Verbesserer:
             a = v / (v + 12 * staerke + 1e-3)
             farbe.append(_kasten(a, 1) * (c - m) + m)
         return y, *farbe
+
+    @staticmethod
+    def _beruhigen(y, cb, cr):
+        """Fast schwarze Flächen vor dem Aufhellen glätten.
+
+        Dort besteht das Bild nur noch aus wenigen Helligkeitsstufen, die JPEG in Blöcken verteilt. Abweichungen
+        in der Größe dieser Stufen verschwinden, echte Kanten sind größer und bleiben.
+        -> (y, cb, cr, Signal 0..1 in kleiner Auflösung); alles ändert sich stetig, damit nichts umschaltet.
+        """
+        hoehe, breite = y.shape
+        klein = _kleiner(y, max(1, min(4, hoehe, breite)))
+        grob = _kasten(_kasten(klein, 4), 4)
+        signal = np.clip((grob - 8) / 14, 0, 1)
+        signal = signal * signal * (3 - 2 * signal)
+        if grob.min() < 26:
+            stufe = 4 * np.clip((26 - grob) / 14, 0, 1)
+            stufe = _groesse(stufe * stufe, breite, hoehe)
+            grund = _groesse(grob, breite, hoehe)
+            d = y - grund
+            q = d * d
+            d *= q
+            q += stufe
+            q += 1e-6
+            d /= q
+            d += grund
+            y = d
+            weich = _groesse(np.clip((26 - grob) / 14, 0, 1), cb.shape[1], cb.shape[0])
+            cb, cr = (c + (_kasten(_kasten(c, 6), 6) - c) * weich for c in (cb, cr))
+        return y, cb, cr, signal
 
     def _statistik(self, y, cb, cr, neu):
         """Schwarz, Weiß, Mitte und Farbstich des ganzen Bildes, zeitlich geglättet."""
@@ -288,9 +326,10 @@ class Verbesserer:
         elif neu:
             self._werte = {k: v + 0.12 * (werte[k] - v) for k, v in self._werte.items()}
 
-    def _tonwerte(self, y, cb, cr, helligkeit, kontrast, details, neu):
+    def _tonwerte(self, y, cb, cr, helligkeit, kontrast, details, neu, signal):
         self._statistik(y, cb, cr, neu)
         w = self._werte
+        roh = y
         if kontrast > 0:
             # Umfang spreizen, aber höchstens 2,2-fach: ein leeres, dunkles Bild soll dunkel bleiben.
             spanne = max(w["weiss"] - w["schwarz"], 1)
@@ -303,6 +342,12 @@ class Verbesserer:
             mitte = 128 + (w["mitte"] - 128) * (1 + 0.7 * kontrast)
         if details:
             y = self._schatten(y, mitte, details)
+        if signal is not None:
+            # Verstärkt wird nur, wo auch Signal ist; sonst würden Rauschen und JPEG-Stufen sichtbar.
+            ruhig = roh * (1 + 0.6 * details)
+            y -= ruhig
+            y *= _groesse(signal, y.shape[1], y.shape[0])
+            y += ruhig
         if helligkeit:
             x = np.clip(y, 0, 255) * (1 / 255)
             y = 255 * cv2.pow(x, 2 ** (-1.3 * helligkeit))
@@ -342,9 +387,9 @@ class Verbesserer:
     def _schaerfen(y, staerke):
         """Unscharf maskieren, ohne Rauschen zu verstärken und ohne Säume an harten Kanten."""
         fein = y - _kasten(_kasten(y, 1), 1)
-        schwelle = 0.6 + 0.008 * y
-        betrag = np.abs(fein)
-        fein *= np.maximum(betrag - schwelle, 0) / (betrag + 1e-3)
+        # weiche Schwelle: um 0,6 + 0,008*y zur Null hin schieben
+        schwelle = cv2.addWeighted(y, 0.008, y, 0, 0.6)
+        fein -= cv2.max(cv2.min(fein, schwelle), cv2.subtract(0, schwelle))
         fein *= 2.2 * staerke
         # Überschwingen über die Nachbarn hinaus eng begrenzen.
         kern = np.ones((3, 3), np.uint8)

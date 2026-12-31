@@ -95,6 +95,41 @@ class BildverbesserungTest(unittest.TestCase):
         self.assertGreater(bild.std(), 1.3 * a.std())
         self.assertLess(np.abs(bild.mean((0, 1)) - bild.mean()).max(), 2)
 
+    def dunkel(self, pegel):
+        """Fast schwarz mit leichtem Verlauf und Blaustich; JPEG macht daraus Stufen und Blöcke."""
+        x = np.linspace(-1, 1, 320)
+        a = np.dstack([np.tile(pegel + 2.5 * x, (240, 1)) + d for d in (-2, 0, 5)])
+        return a.astype(np.float32)
+
+    def test_schwarz_wird_kein_mosaik(self):
+        for name, hoechstens in (("Automatisch", 25), ("Scharf", 25), ("Dunkle Stellen", 35)):
+            v = Verbesserer(None)
+            for _ in range(6):
+                bild = v.verarbeite(jpeg(self.dunkel(8) + self.zufall.normal(0, 1, (240, 320, 3)), quality=50),
+                                    VORGABEN[name])
+            a = np.asarray(bild, np.float32)
+            self.assertLess(a.mean(), hoechstens, name)
+            self.assertLess(max(np.abs(np.diff(a, axis=0)).max(), np.abs(np.diff(a, axis=1)).max()), 5, name)
+            self.assertLess(np.ptp(a, axis=2).max(), 14, name)
+
+    def test_struktur_neben_schwarz_wird_sichtbar(self):
+        a = self.dunkel(8)
+        a[:, 220:] += 30
+        a[100:140, 260:264] += 15
+        vorher = Image.open(io.BytesIO(jpeg(a))).convert("L")
+        nachher = Verbesserer(None).verarbeite(jpeg(a), AUTO).convert("L")
+
+        def kontrast(bild):
+            return bild.getpixel((262, 120)) - bild.getpixel((285, 120))
+        self.assertGreater(kontrast(nachher), 1.4 * kontrast(vorher))
+        self.assertLess(nachher.getpixel((60, 120)), 25)
+
+    def test_kein_umschalten_an_der_schwelle(self):
+        mittel = [np.asarray(Verbesserer(None).verarbeite(jpeg(self.dunkel(p), quality=95), AUTO)).mean()
+                  for p in np.arange(5, 32, 1.0)]
+        self.assertGreater(np.diff(mittel).min(), -1)
+        self.assertLess(np.diff(mittel).max(), 9)
+
     def test_farbton_bleibt(self):
         a = szene()
         a[40:200, 40:280] = (110, 50, 35)

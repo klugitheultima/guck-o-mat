@@ -174,7 +174,24 @@ class Videos(Basis):
             lauf.stopp()
             self.assertTrue(lauf.warten(60))
         self.assertIsNone(lauf.fehler)
-        self.assertAlmostEqual(pruefe(lauf.pfad)[1], echt, delta=0.1)
+        self.assertAlmostEqual(pruefe(lauf.pfad)[1], lauf.dauer, delta=0.06)
+        self.assertAlmostEqual(lauf.dauer, echt, delta=0.05)
+
+    def test_stopp_waehrend_ffmpeg_noch_startet(self):
+        starten = aufnahme.subprocess.Popen
+
+        def langsam(*argumente, **optionen):
+            time.sleep(1.0)
+            return starten(*argumente, **optionen)
+        with mock.patch.object(aufnahme.subprocess, "Popen", langsam):
+            lauf = self.starte()
+            lauf.bild(jpeg())
+            time.sleep(0.4)
+            lauf.stopp()
+            self.assertTrue(lauf.warten(60))
+        self.assertIsNone(lauf.fehler)
+        self.assertLess(lauf.dauer, 0.6)
+        self.assertAlmostEqual(pruefe(lauf.pfad)[1], lauf.dauer, delta=0.06)
 
     def test_ungerade_groesse(self):
         lauf = self.starte()

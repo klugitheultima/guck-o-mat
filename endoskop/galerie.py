@@ -3,17 +3,17 @@ import os
 import re
 from datetime import datetime
 
-from PIL import Image
+from PIL import Image, ImageOps
 from PySide6.QtCore import QFile, QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
+from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QSizePolicy,
                                QSlider, QStyledItemDelegate, QStackedWidget, QVBoxLayout, QWidget)
 
 from . import markierungen, stil
 from .aufnahme import KENNUNGEN, video_vorschau, zerlegen
 from .bausteine import Bildflaeche, Dialog, Figur, knopf, text, zeit_text, zu_qimage
 from .spieler import Spieler
-from .werkbank import Werkbank, bearbeitung
+from .werkbank import Werkbank
 
 SEITE = 60          # so viele Aufnahmen kommen auf einmal in die Galerie
 VORSCHAU, DAUER, VIDEO, DATUM, KENNUNG = (Qt.ItemDataRole.UserRole + n for n in range(5))
@@ -62,7 +62,7 @@ def lade_vorschau(pfad, breite=1920):
             raise OSError("Video nicht lesbar")
         return bild, dauer
     with Image.open(pfad) as bild:
-        return bild.convert("RGB"), None
+        return ImageOps.exif_transpose(bild).convert("RGB"), None
 
 
 class Kachel(QStyledItemDelegate):
@@ -200,7 +200,7 @@ class Betrachter(QWidget):
     zurueck = Signal()
     geloescht = Signal()
     loeschbeginn = Signal()
-    bearbeiten = Signal(str)
+    bearbeiten = Signal(str, bool)     # Datei, gleich markieren
 
     def __init__(self, bote):
         super().__init__()
@@ -213,6 +213,7 @@ class Betrachter(QWidget):
         self.flaeche = Bildflaeche()
         self.flaeche.geklickt.connect(self.umschalten)
         self.titel = text("", "untertitel", False)
+        self.titel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.k_spielen = knopf("", self.umschalten, None, "pause", "Abspielen oder anhalten (Leertaste)")
         self.k_spielen.setFixedWidth(64)
         self.leiste = Zeitleiste()
@@ -224,8 +225,10 @@ class Betrachter(QWidget):
         self.k_vor = knopf("", lambda: self.blaettern(-1), None, "vor", "Neuere Aufnahme (Pfeil links)")
         self.k_nach = knopf("", lambda: self.blaettern(1), None, "nach", "Ältere Aufnahme (Pfeil rechts)")
         self.k_loeschen = knopf("Löschen", self.loeschen, "umriss", "loeschen")
-        self.k_bearbeiten = knopf("Bearbeiten", lambda: self.bearbeiten.emit(self.pfad), figur="schneiden",
+        self.k_bearbeiten = knopf("Bearbeiten", lambda: self.bearbeiten.emit(self.pfad, False), figur="schneiden",
                                   tipp="Kürzen, Farbe anpassen, glätten")
+        self.k_markieren = knopf("Markieren", lambda: self.bearbeiten.emit(self.pfad, True), figur="markieren",
+                                 tipp="Stellen einkreisen und beschriften")
         self.k_mehr = knopf("", self._menue, "umriss", "mehr", "Weitere Möglichkeiten")
         for schmal in (self.k_vor, self.k_nach, self.k_mehr):
             schmal.setFixedWidth(60)
@@ -237,6 +240,7 @@ class Betrachter(QWidget):
         kopf.addWidget(knopf("Galerie", self.zurueck.emit, None, "zurueck", "Zurück zur Galerie (Esc)"))
         kopf.addSpacing(8)
         kopf.addWidget(self.titel, 1)
+        kopf.addWidget(self.k_markieren)
         kopf.addWidget(self.k_bearbeiten)
         kopf.addWidget(self.k_loeschen)
         kopf.addWidget(self.k_mehr)
@@ -302,7 +306,7 @@ class Betrachter(QWidget):
         video = ist_video(pfad)
         self.titel.setText(datum_text(pfad) + (f", {kennung_text(pfad)}" if kennung_text(pfad) else ""))
         self._wahl_aufbauen()
-        self.k_bearbeiten.setVisible(video and bearbeitung is not None)
+        self.k_bearbeiten.setVisible(video)
         self.k_vor.setEnabled(position > 0)
         self.k_nach.setEnabled(position + 1 < len(dateien))
         self._spielleiste(video)
@@ -537,10 +541,10 @@ class Galerie(QWidget):
     def speichert(self):
         return self.werkbank.abbruch is not None
 
-    def _werkbank_auf(self, pfad):
+    def _werkbank_auf(self, pfad, markieren):
         self.betrachter.anhalten()
         self.stapel.setCurrentIndex(2)
-        self.werkbank.oeffne(pfad)
+        self.werkbank.oeffne(pfad, markieren)
         self.window().setFocus()
 
     def _werkbank_zu(self):

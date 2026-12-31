@@ -292,7 +292,10 @@ class Aufnahme:
                         self._starte_ffmpeg(groesse, meldungen)
                         self._start = neu[3]
                     roh = _einpassen(bild, groesse).tobytes()
-            jetzt = time.monotonic()
+            with self._bedingung:
+                # Während des Rechnens oder beim Start von ffmpeg kann gestoppt worden sein; ohne neuen
+                # Blick auf das Ende würde das Video um diese Zeit zu lang.
+                jetzt, ende = time.monotonic(), self._ende
             if ende is None and jetzt - letztes > OHNE_BILD_ENDE:
                 self.hinweis = "Es kam kein Bild mehr, die Aufnahme wurde beendet."
                 self.stopp()
@@ -304,7 +307,7 @@ class Aufnahme:
                     self.stopp()
                     continue
             if roh is None:
-                if ende is not None:
+                if ende is not None and self._neu is None:
                     raise AufnahmeFehler("Es kam kein Bild von der Kamera, "
                                          "deshalb wurde kein Video gespeichert.")
                 continue

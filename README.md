@@ -9,15 +9,28 @@ Livebild, Fotos und Videos ohne Handy-App. Keine Werbung, keine Telemetrie, kein
 
 ## Was es kann
 
-- Mit dem WLAN des Endoskops verbinden und danach das vorherige WLAN wiederherstellen
-- Großes Livebild, drehen, spiegeln, Vollbild
-- Bild verbessern: Vorgaben für dunkle Stellen und Schärfe, Feineinstellung, Zoom mit dem Mausrad
-- Fotos im Original der Kamera, dazu auf Wunsch ein „Bestes Foto“ aus mehreren Bildern
+![Livebild mit geöffnetem Feld „Bild“](docs/bilder/livebild.png)
+
+**Verbinden und zusehen**
+- Wechselt in das WLAN des Endoskops und stellt danach das vorherige WLAN wieder her
+- Großes Livebild, drehen, spiegeln, Vollbild, Zoom mit dem Mausrad
+- Vorgaben für dunkle Stellen und mehr Schärfe, auf Wunsch mit Feineinstellung
+- Zeigt die WLAN-Stärke und sagt Bescheid, wenn das Bild stockt
+
+**Fotos und Videos**
+- Fotos im Original der Kamera, dazu auf Wunsch ein „Bestes Foto“, errechnet aus mehreren Bildern
 - Videos als MP4 (H.264), immer mit dem unveränderten Kamerabild
 - Galerie mit Vorschau, Videos laufen direkt im Programm, Löschen über den Papierkorb
-- Videos kürzen, aufhellen, in Schwarz-Weiß umwandeln und glätten, das Original bleibt erhalten
-- Anzeige der WLAN-Stärke und Hinweis, wenn das Bild stockt
-- Hilfe im Programm (F1), auch zu WLAN und Internet
+
+**Nachbearbeiten**, das Original bleibt immer erhalten
+- Videos kürzen, aufhellen, in Schwarz-Weiß umwandeln und glätten
+- Fotos und Videos mit bis zu 10 beschrifteten Markierungen versehen; im Video folgen sie der Stelle,
+  solange sie gut zu erkennen ist
+
+![Markierungen in einem Video](docs/bilder/markieren.png)
+![Video kürzen und Farben anpassen](docs/bilder/video-bearbeiten.png)
+
+Die Bilder zeigen künstlich erzeugte Szenen. Hilfe gibt es im Programm mit F1.
 
 ## Herunterladen und installieren
 
@@ -69,7 +82,7 @@ Weitere Startoptionen:
 | `--ip ADRESSE` | Adresse der Kamera vorgeben |
 | `--protokoll NAME` | Kameraprotokoll vorgeben |
 | `--diagnose` | Bericht über eine unbekannte Kamera |
-| `--selbsttest` | prüft Bild, Foto, Video und Abspielen ohne Kamera |
+| `--selbsttest` | prüft Bild, Foto, Video, Bearbeiten und Markieren ohne Kamera |
 
 ## Geräte
 
@@ -112,8 +125,9 @@ Marken gehören ihren Inhabern.
 
 ## English
 
-Simple desktop viewer for WiFi endoscopes, built for the KS Tools 550.7560: live picture, photos,
-MP4 recording and a gallery with built-in video player. The user interface is in German. No ads, no telemetry.
+Simple desktop viewer for WiFi endoscopes, built for the KS Tools 550.7560: live picture with enhancement
+and zoom, photos, MP4 recording, a gallery with built-in player, video trimming, and labelled markings that
+follow the spot in a video. The user interface is in German. No ads, no telemetry.
 
 - **Download:** `.deb`, AppImage, Windows installer/ZIP and macOS app on the Releases page.
   Windows and macOS have **not been tested on real hardware yet**. On macOS (15 or later), join the camera WiFi manually.

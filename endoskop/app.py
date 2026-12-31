@@ -130,7 +130,9 @@ class Fenster(QWidget):
                               ("R", self.aufnahme_umschalten), ("F1", self.zeige_hilfe),
                               ("F11", self.vollbild), ("Esc", self._zurueck),
                               ("Left", lambda: self._pfeil(-1)),
-                              ("Right", lambda: self._pfeil(1))):
+                              ("Right", lambda: self._pfeil(1)),
+                              ("Delete", self.galerie.werkbank.loeschtaste),
+                              ("Ctrl+Z", self.galerie.werkbank.rueckgaengig)):
             kuerzel = QShortcut(QKeySequence(taste), self)
             kuerzel.setAutoRepeat(False)
             kuerzel.activated.connect(aktion)
@@ -319,6 +321,8 @@ class Fenster(QWidget):
         blaettern = self.seiten.currentIndex() == GALERIE and (self.galerie.im_betrachter or self.galerie.in_werkbank)
         for taste in ("Left", "Right"):
             self.tasten[taste].setEnabled(blaettern)
+        for taste in ("Delete", "Ctrl+Z"):
+            self.tasten[taste].setEnabled(self.seiten.currentIndex() == GALERIE and self.galerie.in_werkbank)
 
     def _pfeil(self, richtung):
         if self.galerie.in_werkbank:
@@ -341,7 +345,9 @@ class Fenster(QWidget):
             self.galerie.werkbank.umschalten()
 
     def _eingabe(self):
-        if self._knopf_mit_fokus():
+        if self.galerie.werkbank.marken.schreibt:
+            self.galerie.werkbank.marken.text_fertig()
+        elif self._knopf_mit_fokus():
             self._knopf_mit_fokus().click()
         elif self.seiten.currentIndex() == GALERIE and self.galerie.stapel.currentIndex() == 0:
             self.galerie.oeffne_auswahl()

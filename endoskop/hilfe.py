@@ -79,6 +79,17 @@ def themen(foto_ordner, video_ordner):
          "<li>Rechts stellst du Schwarz-Weiß und die Farben ein. <b>Video glätten</b> nimmt das Wackeln heraus, das "
          "siehst du erst im fertigen Video.</li>"
          "<li>Drücke <b>Als neues Video speichern</b>. Das Original bleibt, wie es ist.</li></ol>"),
+        ("Markieren",
+         "<p>Öffne ein Foto oder Video in der Galerie und drücke <b>Markieren</b>.</p>"
+         "<ol><li>Wähle <b>Kreis</b>, <b>Frei</b> oder <b>Punkt</b> und zeichne ins Bild. Schreib gleich daneben, was "
+         "dort zu sehen ist. Bis zu 10 Markierungen sind möglich, jede in ihrer eigenen Farbe.</li>"
+         "<li>Im Video: Halte es an der richtigen Stelle an, zeichne und drücke <b>Verfolgen</b>. Die Markierungen "
+         "wandern dann mit. Kreise möglichst eng ein, das hält am besten.</li>"
+         "<li>Sitzt eine Markierung später falsch? Halte das Video dort an, zieh sie zurecht und drücke noch einmal "
+         "<b>Verfolgen</b>.</li>"
+         "<li><b>Mit Markierungen speichern</b> macht daraus eine neue Datei. Das Original bleibt, wie es ist.</li></ol>"
+         "<p>Die Markierungen selbst liegen im Ordner „Markierungen“ neben der Aufnahme und lassen sich jederzeit "
+         "weiter bearbeiten.</p>"),
         ("Diagnose",
          "<p>Dein Endoskop wird nicht erkannt? Die Diagnose prüft, wie es antwortet, und schreibt einen "
          "kurzen Bericht. Verbinde den Computer vorher mit dem WLAN des Endoskops.</p>"
@@ -89,12 +100,13 @@ def themen(foto_ordner, video_ordner):
 
 FIGUREN = {"Verbinden": "verbinden", "Internet": "wlan-weg", "Das WLAN springt zurück": "wlan-weg",
            "Kein Bild": "kein-signal", "Fotos und Videos": "galerie", "Diagnose": "hilfe",
-           "Video bearbeiten": "schneiden", "Bild verbessern": "bild"}
+           "Video bearbeiten": "schneiden", "Bild verbessern": "bild", "Markieren": "markieren"}
 TASTEN = (("Leertaste", "Foto machen, im Video abspielen oder anhalten"),
           ("R", "Video starten und stoppen"),
           ("F11", "Vollbild ein und aus"),
           ("Esc", "Vollbild verlassen oder eine Seite zurück"),
           ("Pfeil links, rechts", "vorherige oder nächste Aufnahme, beim Bearbeiten ein Bild weiter"),
+          ("Entf, Strg+Z", "Markierung löschen, letzten Schritt rückgängig machen"),
           ("F1", "Hilfe öffnen"),
           ("Tab, Eingabe", "Knöpfe ohne Maus bedienen"))
 

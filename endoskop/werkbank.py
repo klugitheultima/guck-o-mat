@@ -1,21 +1,26 @@
-"""Nachbearbeiten: Videos schneiden, Farbe anpassen, glätten. Gespeichert wird immer eine neue Datei."""
+"""Nachbearbeiten: Videos schneiden, Farbe anpassen, glätten; Fotos und Videos markieren.
+
+Gespeichert wird immer eine neue Datei, Bearbeitung und Markierungen zusammen in einem Durchgang."""
+import copy
+import os
 import threading
 import time
 
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import (QHBoxLayout, QProgressBar, QScrollArea, QSlider, QStackedWidget, QVBoxLayout,
+from PIL import Image, ImageOps
+from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QProgressBar, QScrollArea, QSlider, QStackedWidget, QVBoxLayout,
                                QWidget)
 
+from . import markierungen as mk
 from . import stil
+from . import video_nachbearbeitung as bearbeitung
 from .aufnahme import ableger_datei
-from .bausteine import Bildflaeche, Dialog, Regler, Schalter, knopf, text, zu_pil, zu_qimage
+from .bausteine import Dialog, Regler, Schalter, knopf, text, zu_pil, zu_qimage
+from .markierfeld import Markierfeld, Zeichenflaeche
 from .spieler import Spieler
+from .verfolgung import Abgebrochen, Spuren, verfolgen
 
-try:
-    from . import video_nachbearbeitung as bearbeitung
-except ImportError:
-    bearbeitung = None
 
 GRIFF = 24
 KUERZESTE = 0.2
@@ -40,6 +45,7 @@ class Filmstreifen(QWidget):
 
     def leeren(self):
         self.bilder = []
+        self.bereiche = None           # (Farbe, [(von, bis)]): wo die gewählte Markierung zu sehen ist
         self.dauer = self.anfang = self.ende = self.stelle = 0.0
         self.bilddauer = 1 / 30
         self.griff = None              # zuletzt benutzter Griff, für die Pfeiltasten
@@ -153,6 +159,11 @@ class Filmstreifen(QWidget):
         maler.setBrush(QColor(stil.BAMBUS))
         maler.drawRect(QRectF(anfang, 2, ende - anfang, 4))
         maler.drawRect(QRectF(anfang, self.height() - 6, ende - anfang, 4))
+        for von, bis in self.bereiche[1] if self.bereiche else ():
+            maler.setBrush(QColor(stil.TIEF))
+            maler.drawRoundedRect(QRectF(self._x(von), self.height() - 21, self._x(bis) - self._x(von), 11), 4, 4)
+            maler.setBrush(QColor(self.bereiche[0]))
+            maler.drawRoundedRect(QRectF(self._x(von) + 2, self.height() - 19, self._x(bis) - self._x(von) - 4, 7), 3, 3)
         x = self._x(min(self.stelle, self.dauer))
         maler.setBrush(QColor(stil.TIEF))
         maler.drawRect(QRectF(x - 2.5, 0, 5, self.height()))
@@ -217,20 +228,25 @@ class Werkbank(QWidget):
         self.player.am_ende.connect(lambda: self.player.springe(self.streifen.anfang))
         self.player.gescheitert.connect(self._gescheitert)
 
-        self.flaeche = Bildflaeche()
+        self.flaeche = Zeichenflaeche()
         self.flaeche.geklickt.connect(self.umschalten)
         self.streifen = Filmstreifen()
         self.streifen.geaendert.connect(self._griff)
         self.streifen.gesprungen.connect(self._springen)
         self.farbe = Farbfeld()
         self.farbe.geaendert.connect(self._neu_zeichnen)
+        self.marken = Markierfeld(self.flaeche)
+        self.marken.geaendert.connect(self._marken_geaendert)
+        self.marken.zeichnen_beginnt.connect(self.player.pause)
+        self.marken.zeige_zeit.connect(self._springen)
+        self.marken.verfolgen.connect(self.verfolgen)
+        self.video = True
 
         self.k_zurueck = knopf("Zurück", self.schliessen, None, "zurueck", "Ohne Speichern zurück (Esc)")
         self.titel = text("Video bearbeiten", "untertitel", False)
         self.k_speichern = knopf("Als neues Video speichern", self.speichern, "haupt")
         self.balken = QProgressBar()
         self.balken.setRange(0, 100)
-        self.balken.setFormat("Speichert … %p %")
         self.balken.setFixedWidth(250)
         self.k_abbrechen = knopf("Abbrechen", self.abbrechen, "umriss")
         kopf = QHBoxLayout()
@@ -273,10 +289,29 @@ class Werkbank(QWidget):
 
         self.seite = QStackedWidget()
         self.seite.addWidget(self._feld_farbe())
+        self.seite.addWidget(rollfeld(self.marken))
+        self.k_seiten = []
+        self.reiter = QWidget()
+        self.reiter.setObjectName("feld")
+        self.reiter.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        reiter = QHBoxLayout(self.reiter)
+        reiter.setContentsMargins(12, 10, 12, 0)
+        reiter.setSpacing(6)
+        gruppe = QButtonGroup(self)
+        for nummer, wort in enumerate(("Bearbeiten", "Markieren")):
+            neu = knopf(wort, lambda n=nummer: self.zeige_seite(n), "filter")
+            neu.setCheckable(True)
+            gruppe.addButton(neu)
+            self.k_seiten.append(neu)
+            reiter.addWidget(neu, 1)
+        rechts = QVBoxLayout()
+        rechts.setSpacing(0)
+        rechts.addWidget(self.reiter)
+        rechts.addWidget(self.seite, 1)
         haupt = QHBoxLayout()
         haupt.setSpacing(0)
         haupt.addLayout(links, 1)
-        haupt.addWidget(self.seite)
+        haupt.addLayout(rechts)
         aufbau = QVBoxLayout(self)
         aufbau.setContentsMargins(0, 0, 0, 0)
         aufbau.setSpacing(0)
@@ -298,13 +333,32 @@ class Werkbank(QWidget):
 
     # --- Öffnen und Schließen ---
 
-    def oeffne(self, pfad):
+    def zeige_seite(self, nummer):
+        self.marken.text_fertig()
+        self.seite.setCurrentIndex(nummer)
+        self.k_seiten[nummer].setChecked(True)
+        self.flaeche.feld = self.marken if nummer else None
+        self.flaeche.unsetCursor()
+        self._bereiche_zeigen()
+
+    def oeffne(self, pfad, markieren=False):
         self.pfad, self.roh = pfad, None
+        self.video = pfad.lower().endswith(".mp4")
+        self.titel.setText("Video bearbeiten" if self.video else "Foto markieren")
+        self.zeitfeld.setVisible(self.video)
+        self.reiter.setVisible(self.video)
+        self.marken.oeffne(pfad, self.video)
+        self.zeige_seite(1 if markieren or not self.video else 0)
         self.farbe.zuruecksetzen()
         self.streifen.leeren()
         self.flaeche.zeige()
         self.laenge.setText("")
         self._knoepfe()
+        if not self.video:
+            self._foto_laden(pfad)
+            return
+        self.marken.spuren = Spuren.laden(pfad)
+        self.marken._auffrischen()
         self.player.lade(pfad)
 
         def fertig(bilder, _fehler):
@@ -313,12 +367,30 @@ class Werkbank(QWidget):
                 self.streifen.update()
         self.bote.hintergrund(lambda: bearbeitung.streifen(pfad, 14, 64), fertig)
 
+    def _foto_laden(self, pfad):
+        def laden():
+            with Image.open(pfad) as bild:
+                return zu_qimage(ImageOps.exif_transpose(bild))
+
+        def fertig(bild, fehler):
+            if self.pfad == pfad:
+                self.roh = bild
+                self.flaeche.zeige(bild, "Das Foto lässt sich nicht öffnen. Die Datei ist vermutlich beschädigt."
+                                   if fehler else "")
+                self._knoepfe()
+        self.bote.hintergrund(laden, fertig)
+
     def schliessen(self):
-        if self.abbruch is None:
+        if self.marken.schreibt or self.marken.werkzeug:
+            self.marken.text_fertig()      # Esc beendet zuerst das Schreiben oder Zeichnen
+            if self.marken.werkzeug:
+                self.marken.waehle_werkzeug(self.marken.werkzeug)
+        elif self.abbruch is None:
             self.anhalten()
             self.zurueck.emit()
 
     def anhalten(self):
+        self.marken.text_fertig()
         self.pfad = None
         self._suche_beenden()
         self.player.entladen()
@@ -341,6 +413,7 @@ class Werkbank(QWidget):
             return
         self.roh = bild
         self.streifen.setze_stelle(zeit)
+        self.marken.setze_zeit(zeit)
         self._neu_zeichnen()
 
     def _bearbeitung(self):
@@ -348,7 +421,7 @@ class Werkbank(QWidget):
         return bearbeitung.Bearbeitung(anfang=self.streifen.anfang, ende=ende, **self.farbe.werte())
 
     def _neu_zeichnen(self):
-        if self.roh is None:
+        if self.roh is None or not self.video:
             return
         bild = self.roh
         # Größer als die Fläche rechnet die Vorschau nicht, sonst ruckeln große Videos.
@@ -367,6 +440,22 @@ class Werkbank(QWidget):
         if not self.streifen.anfang <= self.streifen.stelle < self.streifen.ende - 2 * self.streifen.bilddauer:
             self.player.springe(self.streifen.anfang)
         self.player.start()
+
+    def _marken_geaendert(self):
+        self._bereiche_zeigen()
+        self._knoepfe()
+
+    def _bereiche_zeigen(self):
+        self.streifen.bereiche = self.marken.zeitbereiche() if self.seite.currentIndex() else None
+        self.streifen.update()
+
+    def loeschtaste(self):
+        if self.seite.currentIndex() and not self.abbruch:
+            self.marken.loeschen()
+
+    def rueckgaengig(self):
+        if self.seite.currentIndex() and not self.abbruch:
+            self.marken.rueckgaengig()
 
     def _springen(self, zeit):
         self.player.pause()
@@ -428,18 +517,21 @@ class Werkbank(QWidget):
 
     @property
     def geaendert(self):
-        return bool(self.streifen.dauer) and self._bearbeitung() != bearbeitung.Bearbeitung()
+        return self.video and bool(self.streifen.dauer) and self._bearbeitung() != bearbeitung.Bearbeitung()
 
     def _knoepfe(self):
         speichert = self.abbruch is not None
         self.k_speichern.setVisible(not speichert)
         self.balken.setVisible(speichert)
         self.k_abbrechen.setVisible(speichert)
-        aenderung = bearbeitung is not None and self.geaendert
+        aenderung = self.geaendert
+        self.k_neutral.setEnabled(aenderung)
+        marken = bool(self.marken.marken)
+        self.k_speichern.setText("Mit Markierungen speichern" if marken or not self.video else "Als neues Video speichern")
+        aenderung = self.roh is not None and (aenderung or marken)
         self.k_speichern.setEnabled(aenderung)
         self.k_speichern.setToolTip("Das Original bleibt erhalten" if aenderung else "Noch ist nichts geändert")
-        self.k_neutral.setEnabled(aenderung)
-        for teil in (self.k_zurueck, self.zeitfeld, self.seite):
+        for teil in (self.k_zurueck, self.zeitfeld, self.seite, self.reiter, self.flaeche):
             teil.setEnabled(not speichert)
 
     def zuruecksetzen(self):
@@ -450,13 +542,13 @@ class Werkbank(QWidget):
         self._laenge_zeigen()
         self._neu_zeichnen()
 
-    def speichern(self):
-        if self.abbruch or not self.geaendert:
-            return
+    def _arbeit_beginnt(self, wort):
+        """Sperrt die Bedienung -> (abbruch, fortschritt) für den Arbeitsfaden"""
+        self.marken.text_fertig()
         self.player.pause()
         self._suche_beenden()
-        quelle, werte = self.pfad, self._bearbeitung()
         abbruch = self.abbruch = threading.Event()
+        self.balken.setFormat(f"{wort} … %p %")
         self.balken.setValue(0)
         self._knoepfe()
 
@@ -465,12 +557,59 @@ class Werkbank(QWidget):
             if anteil >= 1 or jetzt - self.gemeldet > 0.1:
                 self.gemeldet = jetzt
                 self.bote.senden(lambda: self.balken.setValue(round(anteil * 100)))
+        return abbruch, fortschritt
+
+    def verfolgen(self):
+        if self.abbruch or not self.marken.marken:
+            return
+        abbruch, fortschritt = self._arbeit_beginnt("Verfolgt")
+        quelle, marken, alte = self.pfad, copy.deepcopy(self.marken.marken), self.marken.spuren
+
+        def fertig(spuren, fehler):
+            self.abbruch = None
+            self._knoepfe()
+            if fehler is None:
+                self.marken.verfolgt(spuren, self.streifen.dauer)
+                self.player.start()    # gleich zeigen, ob es passt
+            elif not isinstance(fehler, Abgebrochen):
+                Dialog(self, "Das Verfolgen hat nicht geklappt", str(fehler)).waehlen()
+        self.bote.hintergrund(lambda: verfolgen(quelle, marken, fortschritt, abbruch, alte), fertig)
+
+    def speichern(self):
+        if self.abbruch or not self.k_speichern.isEnabled():
+            return
+        self.marken.text_fertig()
+        quelle, marken = self.pfad, copy.deepcopy(self.marken.marken)
+        if not self.video:
+            _, fortschritt = self._arbeit_beginnt("Speichert")
+            self.bote.hintergrund(lambda: self._foto_schreiben(quelle, marken), self._gespeichert)
+            return
+        werte, kennung = self._bearbeitung(), "bearbeitet" if self.geaendert else "markiert"
+        spuren, erst_verfolgen = self.marken.spuren, self.marken.veraltet
+        abbruch, fortschritt = self._arbeit_beginnt("Speichert")
 
         def arbeit():
-            ziel = ableger_datei(quelle, "bearbeitet", ".mp4")
-            bearbeitung.video_bearbeiten(quelle, ziel, werte, fortschritt, abbruch)
+            neu, start = spuren, 0.0
+            if erst_verfolgen:
+                start = 0.4
+                neu = verfolgen(quelle, marken, lambda a: fortschritt(a * start), abbruch, spuren)
+                neu.speichern(quelle)
+            zeichner = mk.videozeichner(marken, neu) if marken else None
+            ziel = ableger_datei(quelle, kennung, ".mp4")
+            bearbeitung.video_bearbeiten(quelle, ziel, werte, lambda a: fortschritt(start + a * (1 - start)), abbruch,
+                                         ueberlagerung=zeichner)
             return ziel
         self.bote.hintergrund(arbeit, self._gespeichert)
+
+    @staticmethod
+    def _foto_schreiben(quelle, marken):
+        ziel = ableger_datei(quelle, "markiert")
+        try:
+            return mk.foto_exportieren(quelle, ziel, marken)
+        except Exception:
+            if os.path.getsize(ziel) == 0:
+                os.unlink(ziel)
+            raise
 
     def abbrechen(self):
         if self.abbruch:
@@ -482,8 +621,8 @@ class Werkbank(QWidget):
         if fehler is None:
             self.anhalten()
             self.gespeichert.emit(ziel)
-        elif not isinstance(fehler, bearbeitung.Abgebrochen):
-            Dialog(self, "Das Video wurde nicht gespeichert", f"{fehler}\n\nDas Original ist unverändert.").waehlen()
+        elif not isinstance(fehler, (Abgebrochen, bearbeitung.Abgebrochen)):
+            Dialog(self, f"Das {'Video' if self.video else 'Foto'} wurde nicht gespeichert", f"{fehler}\n\nDas Original ist unverändert.").waehlen()
 
     def _gescheitert(self, _meldung):
         if self.pfad:

@@ -21,6 +21,7 @@ def _pruefen(ordner):
     from PIL import Image
     from .app import Fenster, programm
     from .aufnahme import OHNE_FENSTER, ffmpeg_pfad
+    from .markierungen import Markierung
 
     app = programm()
     fotos, videos = os.path.join(ordner, "Fotos"), os.path.join(ordner, "Videos")
@@ -88,13 +89,19 @@ def _pruefen(ordner):
         _warte(app, lambda: bank.streifen.dauer and bank.roh is not None, 15, "Video zum Bearbeiten öffnen")
         bank.streifen.setze_griff("anfang", 1.0)
         bank.streifen.setze_griff("ende", 2.0)
+        # Ohne Verfolgen speichern: das Programm muss es dann selbst nachholen.
+        stelle = Markierung.neu("kreis", [(0.5, 0.9), (0.6, 0.9)], "Test")
+        bank.marken.marken = [stelle]
+        bank.marken._gesichert()
         bank.speichern()
         _warte(app, lambda: bank.abbruch is None, 60, "Bearbeitetes Video speichern")
         neu = betrachter.pfad or ""
         _warte(app, lambda: betrachter.bilder_gezeigt, 15, "Bearbeitetes Video abspielen")
         if "_bearbeitet" not in neu or abs(betrachter.player.dauer - 1) > 0.1:
             raise RuntimeError(f"Bearbeitetes Video stimmt nicht: {betrachter.player.dauer:.2f} s statt 1 s")
-        print("Video bearbeiten: in Ordnung")
+        if not bank.marken.marken:
+            raise RuntimeError("Die Markierung ist verloren gegangen")
+        print("Video kürzen, markieren und verfolgen: in Ordnung")
     finally:
         fenster.close()
         _warte(app, lambda: fenster.fertig, 40, "Beenden")
