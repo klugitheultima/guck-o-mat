@@ -327,7 +327,8 @@ def pruefen(programm=None):
         if not any((innen / "data").rglob("*.png")):
             fehler.append("data/ fehlt im Paket")
         ordner = programm.parent.parent if sys.platform == "darwin" else innen
-        ffmpeg = [p for p in ordner.rglob("ffmpeg-*") if p.is_file()]
+        # Mit Ordner suchen: Windows unterscheidet keine Großschreibung und fände FFmpeg-Quellen.txt.
+        ffmpeg = [p for p in ordner.rglob("imageio_ffmpeg/binaries/ffmpeg-*") if p.is_file()]
         if not ffmpeg:
             fehler.append("ffmpeg fehlt im Paket")
         else:
